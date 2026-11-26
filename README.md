@@ -2,7 +2,9 @@
 
 A knockout-guide database for SpCas9 (NGG PAM) and a single-file web page to search it.
 
-> **Internal use.** The data files are shared with members of the center through the team drive, not through GitHub. Do not redistribute them outside the center.
+**Search page:** https://vib-ccb-bioit.github.io/sgrna-lookup/
+
+> **The page is public; the data is not.** The search page and documentation are open to everyone. The data files are shared with members of the center through the team drive, not through GitHub. Do not redistribute them outside the center.
 
 ## What it is
 
@@ -26,11 +28,11 @@ Each guide carries, where it could be determined:
 - **prior use**: membership of published libraries (Avana, Brunello, GeCKOv2, KY, Jacquere; Brie, Asiago, Julianna, Bassik for mouse) and, for human, DepMap outcome summaries;
 - **common human variants** in the protospacer or PAM (dbSNP 157), which would destroy cutting in a donor carrying them.
 
-The column-by-column description is in [`docs/COLUMN_LEGEND_v2.9.html`](docs/COLUMN_LEGEND_v2.9.html). Download it and open it in a browser.
+The column-by-column description is the [column legend](https://vib-ccb-bioit.github.io/sgrna-lookup/docs/COLUMN_LEGEND_v2.9.html).
 
 ## Get the data
 
-The data files are about 1 GB in total and are **not in this repository**. They are on the center's team drive:
+The data files are about 1 GB in total and are **not in this repository**. They are on the center's team drive and are available to members of the center only. If you are a member and cannot open the link, ask in the Teams channel.
 
 **Download folder: `DRIVE_LINK` (v2.9)**
 
@@ -38,7 +40,7 @@ The data files are about 1 GB in total and are **not in this repository**. They 
 |---|---|---|
 | `lk_all_hg38_v2.9.parquet` | 558 MB | human guides |
 | `lk_all_mm10_v2.9.parquet` | 516 MB | mouse guides |
-| `sgrna_lookup_v2.9.html` | 96 KB | the search page (same as [`page/`](page/)) |
+| `sgrna_lookup_v2.9.html` | 96 KB | offline copy of the search page (same as the website) |
 
 Tips:
 - In Teams or SharePoint, click **Sync** so the folder appears on your computer, then right-click the parquet files and choose **Always keep on this device**. The page needs real local files, not online-only ones.
@@ -57,7 +59,7 @@ Guides are ranked **within each gene**, not across genes. A guide is rankable if
 
 ## How to use it
 
-1. **Open** `sgrna_lookup_v2.9.html` in any modern browser (double-click it).
+1. **Open** the [search page](https://vib-ccb-bioit.github.io/sgrna-lookup/), or the offline copy `sgrna_lookup_v2.9.html` (double-click it).
 2. **Load a data file**: `lk_all_hg38_v2.9.parquet` for human or `lk_all_mm10_v2.9.parquet` for mouse. It stays on your computer.
 3. **Search** one of four ways:
    - gene symbols, comma or space separated (aliases and older names resolve);
@@ -78,7 +80,7 @@ Guides are ranked **within each gene**, not across genes. A guide is rankable if
 
 | Path | Contents |
 |---|---|
-| `page/sgrna_lookup_v2.9.html` | The search page |
+| `index.html` | The search page, published with GitHub Pages |
 | `docs/COLUMN_LEGEND_v2.9.html` | Description of every column |
 | `docs/README_sgRNA_lookup_v2.9.pdf` | The original user guide |
 | `data/CHECKSUMS.sha256` | SHA-256 checksums of the data files |
