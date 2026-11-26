@@ -1,0 +1,11 @@
+# The data files are large and live on the team drive, never in git.
+*.parquet
+data/*
+!data/CHECKSUMS.sha256
+
+# Python / macOS / editors
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.idea/

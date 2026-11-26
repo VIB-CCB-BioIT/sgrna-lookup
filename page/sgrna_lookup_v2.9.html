@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>FGEC sgRNA lookup</title>
+<style>
+  :root { --fg:#16202b; --mut:#5b6b7c; --line:#d8e0e8; --bg:#f6f8fa; --acc:#1f6feb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+         color:var(--fg); background:#fff; }
+  header { padding:18px 22px; border-bottom:1px solid var(--line); background:var(--bg); }
+  h1 { margin:0 0 4px; font-size:17px; font-weight:600; }
+  .sub { color:var(--mut); font-size:12.5px; }
+  main { padding:18px 22px 40px; }
+  .panel { border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px; }
+  label { font-weight:600; font-size:12.5px; display:block; margin-bottom:5px; }
+  input[type=text] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end; }
+  .row > div { flex:1 1 220px; }
+  .checks { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; }
+  .checks label { font-weight:400; display:flex; gap:6px; align-items:center; margin:0; font-size:13px; }
+  button { padding:8px 14px; border:1px solid var(--acc); background:var(--acc); color:#fff;
+           border-radius:6px; font:inherit; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--acc); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  #status { font-size:12.5px; color:var(--mut); margin-top:8px; min-height:18px; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--bg); font-weight:600; cursor:pointer; user-select:none; }
+  td.seq { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .wrap { max-height:62vh; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  .yes { color:#0a7d33; font-weight:600; } .no { color:#b3bcc6; }
+  .note { font-size:12px; color:var(--mut); margin-top:10px; }
+  .err { color:#b3261e; }
+  .colbar { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center;
+            margin-top:10px; font-size:12.5px; }
+  .colbar .chip { border:1px solid var(--line); border-radius:999px;
+                  padding:3px 10px; cursor:pointer; user-select:none;
+                  background:#fff; color:var(--mut); }
+  .colbar .chip.on { border-color:var(--acc); color:var(--acc); font-weight:600; }
+  .colbar .preset { border:0; background:none; color:var(--acc); cursor:pointer;
+                    font:inherit; text-decoration:underline; padding:0 2px; }
+  .bar { display:inline-block; width:46px; height:7px; border-radius:4px;
+         background:#eef1f4; vertical-align:middle; margin-right:6px;
+         overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--acc); }
+  .bar.warn > i { background:#c98a00; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px;
+           font-size:11.5px; font-weight:600; }
+  .badge.ok { background:#e6f4ea; color:#0a7d33; }
+  .badge.warn { background:#fdf3e0; color:#9a6a00; }
+  .badge.bad { background:#fdeceb; color:#b3261e; }
+  .chipw { display:inline-block; margin-left:5px; padding:0 6px; border-radius:4px;
+           background:#fdf3e0; color:#9a6a00; font-size:11px; font-weight:600;
+           font-family:system-ui,sans-serif; }
+  #map { margin-top:14px; }
+  #map svg { display:block; max-width:100%; height:auto; }
+  #map .mlab { font:600 12px system-ui,sans-serif; fill:#1b2733; }
+  #map .msub { font:11px system-ui,sans-serif; fill:var(--mut); }
+  #map .dom  { fill:#dce6f2; }
+  /* a region present only because a guide names it (CD-Search Non-specific):
+     outlined, not filled, so it is not read as a specific domain */
+  #map .dom.ns { fill:none; stroke:#9bb0c9; stroke-dasharray:3 2; }
+  #map .domlab { font:10px system-ui,sans-serif; fill:#48607a; }
+  #map .win  { fill:#eef4ec; }
+  #map .axis { stroke:#c9d2db; stroke-width:1; }
+  #map .tick { cursor:pointer; }
+  #map .hit { cursor:pointer; }
+  .chipm { display:inline-block; margin-left:5px; padding:0 6px; border-radius:4px;
+           background:#eef1f4; color:#5a6a7a; font-size:11px; }
+  .mut { color:var(--mut); }
+  .colbar .chip.off { opacity:.4; cursor:default; }
+  #map .hair { fill:#b9c4d0; }
+  #map .rklab { font:600 9px system-ui,sans-serif; fill:#13407f; text-anchor:middle; }
+  tr.flash { background:#fff6d6; }
+  tr.sel { background:#fdeceb; box-shadow:inset 3px 0 0 #b3261e; }
+
+</style>
+</head>
+<body>
+<header>
+  <h1>FGEC sgRNA lookup</h1>
+  <div class="sub">Search the SpCas9 knockout guide database by gene or by guide sequence. Runs entirely in your browser.</div>
+</header>
+<main>
+
+<div class="panel">
+  <label for="file">1 &nbsp;Load a database file</label>
+  <input type="file" id="file" accept=".parquet" />
+  <div class="note">
+    Every CDS guide genome-wide. Human: <b>lk_all_hg38_v2.9.parquet</b> (558&nbsp;MB, 5,114,982 guides); Mouse: <b>lk_all_mm10_v2.9.parquet</b> (516&nbsp;MB, 4,970,050 guides).
+  </div>
+  <div id="status">Waiting for a file&hellip;</div>
+</div>
+
+<div class="panel">
+  <div class="row">
+    <div>
+      <label for="genes">2 &nbsp;Gene symbols (comma or space separated)</label>
+      <input type="text" id="genes" placeholder="BRCA1, TP53, KRAS" disabled />
+    </div>
+    <div style="flex:0 0 auto">
+      <button id="go" disabled>Search</button>
+      <button id="csv" class="secondary" disabled>Download CSV</button>
+    </div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div style="flex:0 0 auto">
+      <label for="topn">or &nbsp;Pick the top ranked guides per gene</label>
+      <input type="number" id="topn" min="1" max="200" value="5" style="width:5em" disabled />
+      <button id="gotop" disabled>Download picks</button>
+    </div>
+    <div>
+      <label for="genefile">&nbsp;Gene list from a file (one symbol per line, or first column)</label>
+      <input type="file" id="genefile" accept=".txt,.csv,.tsv" disabled />
+    </div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div>
+      <label for="seqs">or &nbsp;Guide sequences (20 or 23&nbsp;nt, either strand)</label>
+      <input type="text" id="seqs" placeholder="AAACTTACTTGCAAAATATGTGG, GTCCCTAGTGGAAGACTGAG" disabled />
+    </div>
+    <div style="flex:0 0 auto">
+      <button id="goseq" disabled>Search sequences</button>
+    </div>
+  </div>
+  <div class="checks">
+    <label><input type="checkbox" id="f_domain"> cuts a protein domain or functional site</label>
+    <label><input type="checkbox" id="f_alltx"> cuts every transcript</label>
+    <label><input type="checkbox" id="f_single"> single cut site only</label>
+    <label><input type="checkbox" id="f_lib"> used in a published library</label>
+    <label id="l_dm"><input type="checkbox" id="f_dm"> has DepMap data</label>
+  </div>
+  <div class="colbar" id="colbar">
+    <span style="color:var(--mut)">Columns:</span>
+    <button class="preset" id="c_ess">essential only</button>
+    <button class="preset" id="c_all">everything</button>
+    <span class="chip" data-g="Protein position">Protein position</span><span class="chip" data-g="Domains and sites">Domains and sites</span><span class="chip" data-g="Isoform coverage">Isoform coverage</span><span class="chip" data-g="Site multiplicity">Site multiplicity</span><span class="chip" data-g="Off-targets">Off-targets</span><span class="chip" data-g="Cloning">Cloning</span><span class="chip" data-g="Common variants">Common variants</span><span class="chip" data-g="Activity">Activity</span><span class="chip" data-g="Prior use">Prior use</span><span class="chip" data-g="Provenance">Provenance</span>
+  </div>
+</div>
+
+<div id="map"></div>
+<div class="wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+<div class="note" id="count"></div>
+<div class="note">Sort by clicking a column header. The map above shows every guide found for the gene at its position in the protein — click a tick to jump to its row. Hidden columns are still written to the CSV.</div>
+
+</main>
+<script>
+/**
+ * Bundled by jsDelivr using Rollup v4.62.2 and esbuild v0.28.1.
+ * Original file: /npm/hyparquet@1.17.1/src/index.js
+ *
+ * Do NOT use SRI with dynamically generated files! More information: https://www.jsdelivr.com/using-sri-with-dynamic-files
+ */
+const z=["BOOLEAN","INT32","INT64","INT96","FLOAT","DOUBLE","BYTE_ARRAY","FIXED_LEN_BYTE_ARRAY"],v=["PLAIN","GROUP_VAR_INT","PLAIN_DICTIONARY","RLE","BIT_PACKED","DELTA_BINARY_PACKED","DELTA_LENGTH_BYTE_ARRAY","DELTA_BYTE_ARRAY","RLE_DICTIONARY","BYTE_STREAM_SPLIT"],Ee=["REQUIRED","OPTIONAL","REPEATED"],Ie=["UTF8","MAP","MAP_KEY_VALUE","LIST","ENUM","DECIMAL","DATE","TIME_MILLIS","TIME_MICROS","TIMESTAMP_MILLIS","TIMESTAMP_MICROS","UINT_8","UINT_16","UINT_32","UINT_64","INT_8","INT_16","INT_32","INT_64","JSON","BSON","INTERVAL"],ve=["UNCOMPRESSED","SNAPPY","GZIP","LZO","BROTLI","LZ4","ZSTD","LZ4_RAW"],W=["DATA_PAGE","INDEX_PAGE","DICTIONARY_PAGE","DATA_PAGE_V2"],Q={timestampFromMilliseconds(e){return new Date(Number(e))},timestampFromMicroseconds(e){return new Date(Number(e/1000n))},timestampFromNanoseconds(e){return new Date(Number(e/1000000n))},dateFromDays(e){return new Date(e*864e5)}};function Z(e,t,n,i){if(t&&n.endsWith("_DICTIONARY")){let r=e;e instanceof Uint8Array&&!(t instanceof Uint8Array)&&(r=new t.constructor(e.length));for(let f=0;f<e.length;f++)r[f]=t[e[f]];return r}else return H(e,i)}function H(e,t){const{element:n,parsers:i,utf8:r=!0}=t,{type:f,converted_type:o,logical_type:s}=n;if(o==="DECIMAL"){const c=10**-(n.scale||0),l=new Array(e.length);for(let u=0;u<l.length;u++)e[0]instanceof Uint8Array?l[u]=K(e[u])*c:l[u]=Number(e[u])*c;return l}if(!o&&f==="INT96"){const a=new Array(e.length);for(let c=0;c<a.length;c++)a[c]=i.timestampFromNanoseconds(Te(e[c]));return a}if(o==="DATE"){const a=new Array(e.length);for(let c=0;c<a.length;c++)a[c]=i.dateFromDays(e[c]);return a}if(o==="TIMESTAMP_MILLIS"){const a=new Array(e.length);for(let c=0;c<a.length;c++)a[c]=i.timestampFromMilliseconds(e[c]);return a}if(o==="TIMESTAMP_MICROS"){const a=new Array(e.length);for(let c=0;c<a.length;c++)a[c]=i.timestampFromMicroseconds(e[c]);return a}if(o==="JSON"){const a=new TextDecoder;return e.map(c=>JSON.parse(a.decode(c)))}if(o==="BSON")throw new Error("parquet bson not supported");if(o==="INTERVAL")throw new Error("parquet interval not supported");if(o==="UTF8"||s?.type==="STRING"||r&&f==="BYTE_ARRAY"){const a=new TextDecoder,c=new Array(e.length);for(let l=0;l<c.length;l++)c[l]=e[l]&&a.decode(e[l]);return c}if(o==="UINT_64"||s?.type==="INTEGER"&&s.bitWidth===64&&!s.isSigned){if(e instanceof BigInt64Array)return new BigUint64Array(e.buffer,e.byteOffset,e.length);const a=new BigUint64Array(e.length);for(let c=0;c<a.length;c++)a[c]=BigInt(e[c]);return a}if(o==="UINT_32"||s?.type==="INTEGER"&&s.bitWidth===32&&!s.isSigned){if(e instanceof Int32Array)return new Uint32Array(e.buffer,e.byteOffset,e.length);const a=new Uint32Array(e.length);for(let c=0;c<a.length;c++)a[c]=e[c];return a}if(s?.type==="FLOAT16")return Array.from(e).map(X);if(s?.type==="TIMESTAMP"){const{unit:a}=s;let c=i.timestampFromMilliseconds;a==="MICROS"&&(c=i.timestampFromMicroseconds),a==="NANOS"&&(c=i.timestampFromNanoseconds);const l=new Array(e.length);for(let u=0;u<l.length;u++)l[u]=c(e[u]);return l}return e}function K(e){let t=0;for(const i of e)t=t*256+i;const n=e.length*8;return t>=2**(n-1)&&(t-=2**n),t}function Te(e){const t=(e>>64n)-2440588n,n=e&0xffffffffffffffffn;return t*86400000000000n+n}function X(e){if(!e)return;const t=e[1]<<8|e[0],n=t>>15?-1:1,i=t>>10&31,r=t&1023;return i===0?n*2**-14*(r/1024):i===31?r?NaN:n*(1/0):n*2**(i-15)*(1+r/1024)}function J(e,t,n){const i=e[t],r=[];let f=1;if(i.num_children)for(;r.length<i.num_children;){const o=e[t+f],s=J(e,t+f,[...n,o.name]);f+=s.count,r.push(s)}return{count:f,element:i,children:r,path:n}}function ee(e,t){let n=J(e,0,[]);const i=[n];for(const r of t){const f=n.children.find(o=>o.element.name===r);if(!f)throw new Error(`parquet schema element not found: ${t}`);i.push(f),n=f}return i}function te(e){let t=0;for(const{element:n}of e)n.repetition_type==="REPEATED"&&t++;return t}function F(e){let t=0;for(const{element:n}of e.slice(1))n.repetition_type!=="REQUIRED"&&t++;return t}function be(e){if(!e||e.element.converted_type!=="LIST"||e.children.length>1)return!1;const t=e.children[0];return!(t.children.length>1||t.element.repetition_type!=="REPEATED")}function Le(e){if(!e||e.element.converted_type!=="MAP"||e.children.length>1)return!1;const t=e.children[0];return!(t.children.length!==2||t.element.repetition_type!=="REPEATED"||t.children.find(r=>r.element.name==="key")?.element.repetition_type==="REPEATED"||t.children.find(r=>r.element.name==="value")?.element.repetition_type==="REPEATED")}function Ne(e){if(e.length!==2)return!1;const[,t]=e;return!(t.element.repetition_type==="REPEATED"||t.children.length)}const m={STOP:0,TRUE:1,FALSE:2,BYTE:3,I16:4,I32:5,I64:6,DOUBLE:7,BINARY:8,LIST:9,STRUCT:12};function ne(e){let t=0;const n={};for(;e.offset<e.view.byteLength;){const[i,r,f]=ie(e,t);if(t=f,i===m.STOP)break;n[`field_${r}`]=P(e,i)}return n}function P(e,t){switch(t){case m.TRUE:return!0;case m.FALSE:return!1;case m.BYTE:return e.view.getInt8(e.offset++);case m.I16:case m.I32:return Oe(e);case m.I64:return q(e);case m.DOUBLE:{const n=e.view.getFloat64(e.offset,!0);return e.offset+=8,n}case m.BINARY:{const n=T(e),i=new Uint8Array(e.view.buffer,e.view.byteOffset+e.offset,n);return e.offset+=n,i}case m.LIST:{const[n,i]=De(e),r=n===m.TRUE||n===m.FALSE,f=new Array(i);for(let o=0;o<i;o++)f[o]=r?P(e,m.BYTE)===1:P(e,n);return f}case m.STRUCT:{const n={};let i=0;for(;;){let r,f;if([r,f,i]=ie(e,i),r===m.STOP)break;n[`field_${f}`]=P(e,r)}return n}default:throw new Error(`thrift unhandled type: ${t}`)}}function T(e){let t=0,n=0;for(;;){const i=e.view.getUint8(e.offset++);if(t|=(i&127)<<n,!(i&128))return t;n+=7}}function Re(e){let t=0n,n=0n;for(;;){const i=e.view.getUint8(e.offset++);if(t|=BigInt(i&127)<<n,!(i&128))return t;n+=7n}}function Oe(e){const t=T(e);return t>>>1^-(t&1)}function q(e){const t=Re(e);return t>>1n^-(t&1n)}function re(e){return e&15}function ie(e,t){const n=e.view.getUint8(e.offset++);if((n&15)===m.STOP)return[0,0,t];const i=n>>4;let r;if(i)r=t+i;else throw new Error("non-delta field id not supported");return[re(n),r,r]}function De(e){const t=e.view.getUint8(e.offset++),n=t>>4,i=re(t);if(n===15){const r=T(e);return[i,r]}return[i,n]}const fe=1<<19;async function N(e,{parsers:t,initialFetchSize:n=fe}={}){if(!e||!(e.byteLength>=0))throw new Error("parquet expected AsyncBuffer");const i=Math.max(0,e.byteLength-n),r=await e.slice(i,e.byteLength),f=new DataView(r);if(f.getUint32(r.byteLength-4,!0)!==827474256)throw new Error("parquet file invalid (footer != PAR1)");const o=f.getUint32(r.byteLength-8,!0);if(o>e.byteLength-8)throw new Error(`parquet metadata length ${o} exceeds available buffer ${e.byteLength-8}`);if(o+8>n){const s=e.byteLength-o-8,a=await e.slice(s,i),c=new ArrayBuffer(o+8),l=new Uint8Array(c);return l.set(new Uint8Array(a)),l.set(new Uint8Array(r),i-s),Y(c,{parsers:t})}else return Y(r,{parsers:t})}function Y(e,{parsers:t}={}){if(!(e instanceof ArrayBuffer))throw new Error("parquet expected ArrayBuffer");const n=new DataView(e);if(t={...Q,...t},n.byteLength<8)throw new Error("parquet file is too short");if(n.getUint32(n.byteLength-4,!0)!==827474256)throw new Error("parquet file invalid (footer != PAR1)");const i=n.byteLength-8,r=n.getUint32(i,!0);if(r>n.byteLength-8)throw new Error(`parquet metadata length ${r} exceeds available buffer ${n.byteLength-8}`);const f=i-r,s=ne({view:n,offset:f}),a=new TextDecoder;function c(d){return d&&a.decode(d)}const l=s.field_1,u=s.field_2.map(d=>({type:z[d.field_1],type_length:d.field_2,repetition_type:Ee[d.field_3],name:c(d.field_4),num_children:d.field_5,converted_type:Ie[d.field_6],scale:d.field_7,precision:d.field_8,field_id:d.field_9,logical_type:Se(d.field_10)})),_=u.filter(d=>d.type),h=s.field_3,w=s.field_4.map(d=>({columns:d.field_1.map((g,A)=>({file_path:c(g.field_1),file_offset:g.field_2,meta_data:g.field_3&&{type:z[g.field_3.field_1],encodings:g.field_3.field_2?.map(I=>v[I]),path_in_schema:g.field_3.field_3.map(c),codec:ve[g.field_3.field_4],num_values:g.field_3.field_5,total_uncompressed_size:g.field_3.field_6,total_compressed_size:g.field_3.field_7,key_value_metadata:g.field_3.field_8,data_page_offset:g.field_3.field_9,index_page_offset:g.field_3.field_10,dictionary_page_offset:g.field_3.field_11,statistics:Pe(g.field_3.field_12,_[A],t),encoding_stats:g.field_3.field_13?.map(I=>({page_type:W[I.field_1],encoding:v[I.field_2],count:I.field_3})),bloom_filter_offset:g.field_3.field_14,bloom_filter_length:g.field_3.field_15,size_statistics:g.field_3.field_16&&{unencoded_byte_array_data_bytes:g.field_3.field_16.field_1,repetition_level_histogram:g.field_3.field_16.field_2,definition_level_histogram:g.field_3.field_16.field_3}},offset_index_offset:g.field_4,offset_index_length:g.field_5,column_index_offset:g.field_6,column_index_length:g.field_7,crypto_metadata:g.field_8,encrypted_column_metadata:g.field_9})),total_byte_size:d.field_2,num_rows:d.field_3,sorting_columns:d.field_4?.map(g=>({column_idx:g.field_1,descending:g.field_2,nulls_first:g.field_3})),file_offset:d.field_5,total_compressed_size:d.field_6,ordinal:d.field_7})),p=s.field_5?.map(d=>({key:c(d.field_1),value:c(d.field_2)})),y=c(s.field_6);return{version:l,schema:u,num_rows:h,row_groups:w,key_value_metadata:p,created_by:y,metadata_length:r}}function B({schema:e}){return ee(e,[])[0]}function Se(e){return e?.field_1?{type:"STRING"}:e?.field_2?{type:"MAP"}:e?.field_3?{type:"LIST"}:e?.field_4?{type:"ENUM"}:e?.field_5?{type:"DECIMAL",scale:e.field_5.field_1,precision:e.field_5.field_2}:e?.field_6?{type:"DATE"}:e?.field_7?{type:"TIME",isAdjustedToUTC:e.field_7.field_1,unit:oe(e.field_7.field_2)}:e?.field_8?{type:"TIMESTAMP",isAdjustedToUTC:e.field_8.field_1,unit:oe(e.field_8.field_2)}:e?.field_10?{type:"INTEGER",bitWidth:e.field_10.field_1,isSigned:e.field_10.field_2}:e?.field_11?{type:"NULL"}:e?.field_12?{type:"JSON"}:e?.field_13?{type:"BSON"}:e?.field_14?{type:"UUID"}:e?.field_15?{type:"FLOAT16"}:e}function oe(e){if(e.field_1)return"MILLIS";if(e.field_2)return"MICROS";if(e.field_3)return"NANOS";throw new Error("parquet time unit required")}function Pe(e,t,n){return e&&{max:U(e.field_1,t,n),min:U(e.field_2,t,n),null_count:e.field_3,distinct_count:e.field_4,max_value:U(e.field_5,t,n),min_value:U(e.field_6,t,n),is_max_value_exact:e.field_7,is_min_value_exact:e.field_8}}function U(e,t,n){const{type:i,converted_type:r,logical_type:f}=t;if(e===void 0)return e;if(i==="BOOLEAN")return e[0]===1;if(i==="BYTE_ARRAY")return new TextDecoder().decode(e);const o=new DataView(e.buffer,e.byteOffset,e.byteLength);return i==="FLOAT"&&o.byteLength===4?o.getFloat32(0,!0):i==="DOUBLE"&&o.byteLength===8?o.getFloat64(0,!0):i==="INT32"&&r==="DATE"?n.dateFromDays(o.getInt32(0,!0)):i==="INT64"&&r==="TIMESTAMP_MILLIS"?n.timestampFromMilliseconds(o.getBigInt64(0,!0)):i==="INT64"&&r==="TIMESTAMP_MICROS"?n.timestampFromMicroseconds(o.getBigInt64(0,!0)):i==="INT64"&&f?.type==="TIMESTAMP"&&f?.unit==="NANOS"?n.timestampFromNanoseconds(o.getBigInt64(0,!0)):i==="INT64"&&f?.type==="TIMESTAMP"&&f?.unit==="MICROS"?n.timestampFromMicroseconds(o.getBigInt64(0,!0)):i==="INT64"&&f?.type==="TIMESTAMP"?n.timestampFromMilliseconds(o.getBigInt64(0,!0)):i==="INT32"&&o.byteLength===4?o.getInt32(0,!0):i==="INT64"&&o.byteLength===8?o.getBigInt64(0,!0):r==="DECIMAL"?K(e)*10**-(t.scale||0):f?.type==="FLOAT16"?X(e):e}function k(e){if(e===void 0)return null;if(typeof e=="bigint")return Number(e);if(Array.isArray(e))return e.map(k);if(e instanceof Uint8Array)return Array.from(e);if(e instanceof Date)return e.toISOString();if(e instanceof Object){const t={};for(const n of Object.keys(e))e[n]!==void 0&&(t[n]=k(e[n]));return t}return e}function V(e,t){for(let i=0;i<t.length;i+=1e4)e.push(...t.slice(i,i+1e4))}function b(e,t){return e===t?!0:e instanceof Uint8Array&&t instanceof Uint8Array?b(Array.from(e),Array.from(t)):!e||!t||typeof e!=typeof t?!1:Array.isArray(e)&&Array.isArray(t)?e.length===t.length&&e.every((n,i)=>b(n,t[i])):typeof e=="object"&&Object.keys(e).length===Object.keys(t).length&&Object.keys(e).every(n=>b(e[n],t[n]))}async function se(e,t,n){return await(n??globalThis.fetch)(e,{...t,method:"HEAD"}).then(r=>{if(!r.ok)throw new Error(`fetch head failed ${r.status}`);const f=r.headers.get("Content-Length");if(!f)throw new Error("missing content length");return parseInt(f)})}async function Be({url:e,byteLength:t,requestInit:n,fetch:i}){if(!e)throw new Error("missing url");const r=i??globalThis.fetch;t||=await se(e,n,r);let f;const o=n||{};return{byteLength:t,async slice(s,a){if(f)return f.then(_=>_.slice(s,a));const c=new Headers(o.headers),l=a===void 0?"":a-1;c.set("Range",`bytes=${s}-${l}`);const u=await r(e,{...o,headers:c});if(!u.ok||!u.body)throw new Error(`fetch failed ${u.status}`);if(u.status===200)return f=u.arrayBuffer(),f.then(_=>_.slice(s,a));if(u.status===206)return u.arrayBuffer();throw new Error(`fetch received unexpected status code ${u.status}`)}}}function Ue({byteLength:e,slice:t},{minSize:n=fe}={}){if(e<n){const r=t(0,e);return{byteLength:e,async slice(f,o){return(await r).slice(f,o)}}}const i=new Map;return{byteLength:e,slice(r,f){const o=Me(r,f,e),s=i.get(o);if(s)return s;const a=t(r,f);return i.set(o,a),a}}}function Me(e,t,n){if(e<0){if(t!==void 0)throw new Error(`invalid suffix range [${e}, ${t}]`);return n===void 0?`${e},`:`${n+e},${n}`}else if(t!==void 0){if(e>t)throw new Error(`invalid empty range [${e}, ${t}]`);return`${e},${t}`}else return n===void 0?`${e},`:`${e},${n}`}function R(e){if(!e)return[];if(e.length===1)return e[0];const t=[];for(const n of e)V(t,n);return t}const $e=1<<25;function xe({metadata:e,rowStart:t=0,rowEnd:n=1/0,columns:i}){if(!e)throw new Error("parquetPlan requires metadata");const r=[],f=[];let o=0;for(const s of e.row_groups){const a=Number(s.num_rows),c=o+a;if(a>0&&c>=t&&o<n){const l=[];for(const{file_path:w,meta_data:p}of s.columns){if(w)throw new Error("parquet file_path not supported");if(!p)throw new Error("parquet column metadata is undefined");(!i||i.includes(p.path_in_schema[0]))&&l.push(le(p))}const u=Math.max(t-o,0),_=Math.min(n-o,a);r.push({ranges:l,rowGroup:s,groupStart:o,groupRows:a,selectStart:u,selectEnd:_});const h=l[l.length-1]?.endByte-l[0]?.startByte;if(!i&&h<$e)f.push({startByte:l[0].startByte,endByte:l[l.length-1].endByte});else if(l.length)V(f,l);else if(i?.length)throw new Error(`parquet columns not found: ${i.join(", ")}`)}o=c}return isFinite(n)||(n=o),{metadata:e,rowStart:t,rowEnd:n,columns:i,fetches:f,groups:r}}function le({dictionary_page_offset:e,data_page_offset:t,total_compressed_size:n}){const i=e||t;return{startByte:Number(i),endByte:Number(i+n)}}function Ce(e,{fetches:t}){const n=t.map(({startByte:i,endByte:r})=>e.slice(i,r));return{byteLength:e.byteLength,slice(i,r=e.byteLength){const f=t.findIndex(({startByte:o,endByte:s})=>o<=i&&r<=s);if(f<0)throw new Error(`no prefetch for range [${i}, ${r}]`);if(t[f].startByte!==i||t[f].endByte!==r){const o=i-t[f].startByte,s=r-t[f].startByte;return n[f]instanceof Promise?n[f].then(a=>a.slice(o,s)):n[f].slice(o,s)}else return n[f]}}}function ae(e,t,n,i,r){const f=t?.length||n.length;if(!f)return i;const o=F(r),s=r.map(({element:w})=>w.repetition_type);let a=0;const c=[e];let l=e,u=0,_=0,h=0;if(n[0])for(;u<s.length-2&&h<n[0];)u++,s[u]!=="REQUIRED"&&(l=l.at(-1),c.push(l),_++),s[u]==="REPEATED"&&h++;for(let w=0;w<f;w++){const p=t?.length?t[w]:o,y=n[w];for(;u&&(y<h||s[u]!=="REPEATED");)s[u]!=="REQUIRED"&&(c.pop(),_--),s[u]==="REPEATED"&&h--,u--;for(l=c.at(-1);(u<s.length-2||s[u+1]==="REPEATED")&&(_<p||s[u+1]==="REQUIRED");){if(u++,s[u]!=="REQUIRED"){const d=[];l.push(d),l=d,c.push(d),_++}s[u]==="REPEATED"&&h++}p===o?l.push(i[a++]):u===s.length-2?l.push(null):l.push([])}if(!e.length)for(let w=0;w<o;w++){const p=[];l.push(p),l=p}return e}function O(e,t,n=0){const i=t.path.join("."),r=t.element.repetition_type==="OPTIONAL",f=r?n+1:n;if(be(t)){let o=t.children[0],s=f;o.children.length===1&&(o=o.children[0],s++),O(e,o,s);const a=o.path.join("."),c=e.get(a);if(!c)throw new Error("parquet list column missing values");r&&M(c,n),e.set(i,c),e.delete(a);return}if(Le(t)){const o=t.children[0].element.name;O(e,t.children[0].children[0],f+1),O(e,t.children[0].children[1],f+1);const s=e.get(`${i}.${o}.key`),a=e.get(`${i}.${o}.value`);if(!s)throw new Error("parquet map column missing keys");if(!a)throw new Error("parquet map column missing values");if(s.length!==a.length)throw new Error("parquet map column key/value length mismatch");const c=ce(s,a,f);r&&M(c,n),e.delete(`${i}.${o}.key`),e.delete(`${i}.${o}.value`),e.set(i,c);return}if(t.children.length){const o=t.element.repetition_type==="REQUIRED"?n:n+1,s={};for(const c of t.children){O(e,c,o);const l=e.get(c.path.join("."));if(!l)throw new Error("parquet struct missing child data");s[c.element.name]=l}for(const c of t.children)e.delete(c.path.join("."));const a=ue(s,o);r&&M(a,n),e.set(i,a)}}function M(e,t){for(let n=0;n<e.length;n++)t?M(e[n],t-1):e[n]=e[n][0]}function ce(e,t,n){const i=[];for(let r=0;r<e.length;r++)if(n)i.push(ce(e[r],t[r],n-1));else if(e[r]){const f={};for(let o=0;o<e[r].length;o++){const s=t[r][o];f[e[r][o]]=s===void 0?null:s}i.push(f)}else i.push(void 0);return i}function ue(e,t){const n=Object.keys(e),i=e[n[0]]?.length,r=[];for(let f=0;f<i;f++){const o={};for(const s of n){if(e[s].length!==i)throw new Error("parquet struct parsing error");o[s]=e[s][f]}t?r.push(ue(o,t-1)):r.push(o)}return r}function D(e,t,n){const i=n instanceof Int32Array,r=T(e),f=T(e);T(e);let o=q(e),s=0;n[s++]=i?Number(o):o;const a=r/f;for(;s<t;){const c=q(e),l=new Uint8Array(f);for(let u=0;u<f;u++)l[u]=e.view.getUint8(e.offset++);for(let u=0;u<f&&s<t;u++){const _=BigInt(l[u]);if(_){let h=0n,w=a;const p=(1n<<_)-1n;for(;w&&s<t;){let y=BigInt(e.view.getUint8(e.offset))>>h&p;for(h+=_;h>=8;)h-=8n,e.offset++,h&&(y|=BigInt(e.view.getUint8(e.offset))<<_-h&p);const d=c+y;o+=d,n[s++]=i?Number(o):o,w--}w&&(e.offset+=Math.ceil((w*Number(_)+Number(h))/8))}else for(let h=0;h<a&&s<t;h++)o+=c,n[s++]=i?Number(o):o}}}function _e(e,t,n){const i=new Int32Array(t);D(e,t,i);for(let r=0;r<t;r++)n[r]=new Uint8Array(e.view.buffer,e.view.byteOffset+e.offset,i[r]),e.offset+=i[r]}function Fe(e,t,n){const i=new Int32Array(t);D(e,t,i);const r=new Int32Array(t);D(e,t,r);for(let f=0;f<t;f++){const o=new Uint8Array(e.view.buffer,e.view.byteOffset+e.offset,r[f]);i[f]?(n[f]=new Uint8Array(i[f]+r[f]),n[f].set(n[f-1].subarray(0,i[f])),n[f].set(o,i[f])):n[f]=o,e.offset+=r[f]}}function $(e){return 32-Math.clz32(e)}function E(e,t,n,i){i===void 0&&(i=e.view.getUint32(e.offset,!0),e.offset+=4);const r=e.offset;let f=0;for(;f<n.length;){const o=T(e);if(o&1)f=Ye(e,o,t,n,f);else{const s=o>>>1;qe(e,s,t,n,f),f+=s}}e.offset=r+i}function qe(e,t,n,i,r){const f=n+7>>3;let o=0;for(let s=0;s<f;s++)o|=e.view.getUint8(e.offset++)<<(s<<3);for(let s=0;s<t;s++)i[r+s]=o}function Ye(e,t,n,i,r){let f=t>>1<<3;const o=(1<<n)-1;let s=0;if(e.offset<e.view.byteLength)s=e.view.getUint8(e.offset++);else if(o)throw new Error(`parquet bitpack offset ${e.offset} out of range`);let a=8,c=0;for(;f;)c>8?(c-=8,a-=8,s>>>=8):a-c<n?(s|=e.view.getUint8(e.offset)<<a,e.offset++,a+=8):(r<i.length&&(i[r++]=s>>c&o),f--,c+=n);return r}function de(e,t,n,i){const r=ke(n,i),f=new Uint8Array(t*r);for(let o=0;o<r;o++)for(let s=0;s<t;s++)f[s*r+o]=e.view.getUint8(e.offset++);if(n==="FLOAT")return new Float32Array(f.buffer);if(n==="DOUBLE")return new Float64Array(f.buffer);if(n==="INT32")return new Int32Array(f.buffer);if(n==="INT64")return new BigInt64Array(f.buffer);if(n==="FIXED_LEN_BYTE_ARRAY"){const o=new Array(t);for(let s=0;s<t;s++)o[s]=f.subarray(s*r,(s+1)*r);return o}throw new Error(`parquet byte_stream_split unsupported type: ${n}`)}function ke(e,t){switch(e){case"INT32":case"FLOAT":return 4;case"INT64":case"DOUBLE":return 8;case"FIXED_LEN_BYTE_ARRAY":if(!t)throw new Error("parquet byteWidth missing type_length");return t;default:throw new Error(`parquet unsupported type: ${e}`)}}function G(e,t,n,i){if(n===0)return[];if(t==="BOOLEAN")return Ve(e,n);if(t==="INT32")return Ge(e,n);if(t==="INT64")return je(e,n);if(t==="INT96")return ze(e,n);if(t==="FLOAT")return We(e,n);if(t==="DOUBLE")return Qe(e,n);if(t==="BYTE_ARRAY")return Ze(e,n);if(t==="FIXED_LEN_BYTE_ARRAY"){if(!i)throw new Error("parquet missing fixed length");return He(e,n,i)}else throw new Error(`parquet unhandled type: ${t}`)}function Ve(e,t){const n=new Array(t);for(let i=0;i<t;i++){const r=e.offset+(i/8|0),f=i%8,o=e.view.getUint8(r);n[i]=(o&1<<f)!==0}return e.offset+=Math.ceil(t/8),n}function Ge(e,t){const n=(e.view.byteOffset+e.offset)%4?new Int32Array(x(e.view.buffer,e.view.byteOffset+e.offset,t*4)):new Int32Array(e.view.buffer,e.view.byteOffset+e.offset,t);return e.offset+=t*4,n}function je(e,t){const n=(e.view.byteOffset+e.offset)%8?new BigInt64Array(x(e.view.buffer,e.view.byteOffset+e.offset,t*8)):new BigInt64Array(e.view.buffer,e.view.byteOffset+e.offset,t);return e.offset+=t*8,n}function ze(e,t){const n=new Array(t);for(let i=0;i<t;i++){const r=e.view.getBigInt64(e.offset+i*12,!0),f=e.view.getInt32(e.offset+i*12+8,!0);n[i]=BigInt(f)<<64n|r}return e.offset+=t*12,n}function We(e,t){const n=(e.view.byteOffset+e.offset)%4?new Float32Array(x(e.view.buffer,e.view.byteOffset+e.offset,t*4)):new Float32Array(e.view.buffer,e.view.byteOffset+e.offset,t);return e.offset+=t*4,n}function Qe(e,t){const n=(e.view.byteOffset+e.offset)%8?new Float64Array(x(e.view.buffer,e.view.byteOffset+e.offset,t*8)):new Float64Array(e.view.buffer,e.view.byteOffset+e.offset,t);return e.offset+=t*8,n}function Ze(e,t){const n=new Array(t);for(let i=0;i<t;i++){const r=e.view.getUint32(e.offset,!0);e.offset+=4,n[i]=new Uint8Array(e.view.buffer,e.view.byteOffset+e.offset,r),e.offset+=r}return n}function He(e,t,n){const i=new Array(t);for(let r=0;r<t;r++)i[r]=new Uint8Array(e.view.buffer,e.view.byteOffset+e.offset,n),e.offset+=n;return i}function x(e,t,n){const i=new ArrayBuffer(n);return new Uint8Array(i).set(new Uint8Array(e,t,n)),i}const Ke=[0,255,65535,16777215,4294967295];function he(e,t,n,i,r){for(let f=0;f<r;f++)n[i+f]=e[t+f]}function we(e,t){const n=e.byteLength,i=t.byteLength;let r=0,f=0;for(;r<n;){const o=e[r];if(r++,o<128)break}if(i&&r>=n)throw new Error("invalid snappy length header");for(;r<n;){const o=e[r];let s=0;if(r++,r>=n)throw new Error("missing eof marker");if((o&3)===0){let a=(o>>>2)+1;if(a>60){if(r+3>=n)throw new Error("snappy error literal pos + 3 >= inputLength");const c=a-60;a=e[r]+(e[r+1]<<8)+(e[r+2]<<16)+(e[r+3]<<24),a=(a&Ke[c])+1,r+=c}if(r+a>n)throw new Error("snappy error literal exceeds input length");he(e,r,t,f,a),r+=a,f+=a}else{let a=0;switch(o&3){case 1:s=(o>>>2&7)+4,a=e[r]+(o>>>5<<8),r++;break;case 2:if(n<=r+1)throw new Error("snappy error end of input");s=(o>>>2)+1,a=e[r]+(e[r+1]<<8),r+=2;break;case 3:if(n<=r+3)throw new Error("snappy error end of input");s=(o>>>2)+1,a=e[r]+(e[r+1]<<8)+(e[r+2]<<16)+(e[r+3]<<24),r+=4;break}if(a===0||isNaN(a))throw new Error(`invalid offset ${a} pos ${r} inputLength ${n}`);if(a>f)throw new Error("cannot copy from before start of buffer");he(t,f-a,t,f,s),f+=s}}if(f!==i)throw new Error("premature end of input")}function Xe(e,t,{type:n,element:i,schemaPath:r}){const f=new DataView(e.buffer,e.byteOffset,e.byteLength),o={view:f,offset:0};let s;const a=Je(o,t,r),{definitionLevels:c,numNulls:l}=et(o,t,r),u=t.num_values-l;if(t.encoding==="PLAIN")s=G(o,n,u,i.type_length);else if(t.encoding==="PLAIN_DICTIONARY"||t.encoding==="RLE_DICTIONARY"||t.encoding==="RLE"){const _=n==="BOOLEAN"?1:f.getUint8(o.offset++);_?(s=new Array(u),n==="BOOLEAN"?(E(o,_,s),s=s.map(h=>!!h)):E(o,_,s,f.byteLength-o.offset)):s=new Uint8Array(u)}else if(t.encoding==="BYTE_STREAM_SPLIT")s=de(o,u,n,i.type_length);else if(t.encoding==="DELTA_BINARY_PACKED")s=n==="INT32"?new Int32Array(u):new BigInt64Array(u),D(o,u,s);else if(t.encoding==="DELTA_LENGTH_BYTE_ARRAY")s=new Array(u),_e(o,u,s);else throw new Error(`parquet unsupported encoding: ${t.encoding}`);return{definitionLevels:c,repetitionLevels:a,dataPage:s}}function Je(e,t,n){if(n.length>1){const i=te(n);if(i){const r=new Array(t.num_values);return E(e,$(i),r),r}}return[]}function et(e,t,n){const i=F(n);if(!i)return{definitionLevels:[],numNulls:0};const r=new Array(t.num_values);E(e,$(i),r);let f=t.num_values;for(const o of r)o===i&&f--;return f===0&&(r.length=0),{definitionLevels:r,numNulls:f}}function j(e,t,n,i){let r;const f=i?.[n];if(n==="UNCOMPRESSED")r=e;else if(f)r=f(e,t);else if(n==="SNAPPY")r=new Uint8Array(t),we(e,r);else throw new Error(`parquet unsupported compression codec: ${n}`);if(r?.length!==t)throw new Error(`parquet decompressed page length ${r?.length} does not match header ${t}`);return r}function tt(e,t,n){const r={view:new DataView(e.buffer,e.byteOffset,e.byteLength),offset:0},{type:f,element:o,schemaPath:s,codec:a,compressors:c}=n,l=t.data_page_header_v2;if(!l)throw new Error("parquet data page header v2 is undefined");const u=nt(r,l,s);r.offset=l.repetition_levels_byte_length;const _=rt(r,l,s),h=t.uncompressed_page_size-l.definition_levels_byte_length-l.repetition_levels_byte_length;let w=e.subarray(r.offset);l.is_compressed!==!1&&(w=j(w,h,a,c));const p=new DataView(w.buffer,w.byteOffset,w.byteLength),y={view:p,offset:0};let d;const g=l.num_values-l.num_nulls;if(l.encoding==="PLAIN")d=G(y,f,g,o.type_length);else if(l.encoding==="RLE")d=new Array(g),E(y,1,d),d=d.map(A=>!!A);else if(l.encoding==="PLAIN_DICTIONARY"||l.encoding==="RLE_DICTIONARY"){const A=p.getUint8(y.offset++);d=new Array(g),E(y,A,d,h-1)}else if(l.encoding==="DELTA_BINARY_PACKED")d=f==="INT32"?new Int32Array(g):new BigInt64Array(g),D(y,g,d);else if(l.encoding==="DELTA_LENGTH_BYTE_ARRAY")d=new Array(g),_e(y,g,d);else if(l.encoding==="DELTA_BYTE_ARRAY")d=new Array(g),Fe(y,g,d);else if(l.encoding==="BYTE_STREAM_SPLIT")d=de(r,g,f,o.type_length);else throw new Error(`parquet unsupported encoding: ${l.encoding}`);return{definitionLevels:_,repetitionLevels:u,dataPage:d}}function nt(e,t,n){const i=te(n);if(!i)return[];const r=new Array(t.num_values);return E(e,$(i),r,t.repetition_levels_byte_length),r}function rt(e,t,n){const i=F(n);if(i){const r=new Array(t.num_values);return E(e,$(i),r,t.definition_levels_byte_length),r}}function it(e,{groupStart:t,selectStart:n,selectEnd:i},r,f){const{columnName:o}=r,s=[];let a,c,l=0;const u=f&&(()=>{c&&f({columnName:o,columnData:c,rowStart:t+l-c.length,rowEnd:t+l})});for(;l<i&&!(e.offset>=e.view.byteLength-1);){const _=ft(e);if(_.type==="DICTIONARY_PAGE")a=ge(e,_,r,a,void 0,0),a=H(a,r);else{const h=c?.length||0,w=ge(e,_,r,a,c,n-l);c===w?l+=w.length-h:(u?.(),s.push(w),l+=w.length,c=w)}}return u?.(),l>i&&c&&(s[s.length-1]=c.slice(0,i-(l-c.length))),s}function ge(e,t,n,i,r,f){const{type:o,element:s,schemaPath:a,codec:c,compressors:l}=n,u=new Uint8Array(e.view.buffer,e.view.byteOffset+e.offset,t.compressed_page_size);if(e.offset+=t.compressed_page_size,t.type==="DATA_PAGE"){const _=t.data_page_header;if(!_)throw new Error("parquet data page header is undefined");if(f>_.num_values&&Ne(a))return new Array(_.num_values);const h=j(u,Number(t.uncompressed_page_size),c,l),{definitionLevels:w,repetitionLevels:p,dataPage:y}=Xe(h,_,n);let d=Z(y,i,_.encoding,n);if(p.length||w?.length){const g=Array.isArray(r)?r:[];return ae(g,w,p,d,a)}else{for(let g=2;g<a.length;g++)a[g].element.repetition_type!=="REQUIRED"&&(d=Array.from(d,A=>[A]));return d}}else if(t.type==="DATA_PAGE_V2"){const _=t.data_page_header_v2;if(!_)throw new Error("parquet data page header v2 is undefined");if(f>_.num_rows)return new Array(_.num_values);const{definitionLevels:h,repetitionLevels:w,dataPage:p}=tt(u,t,n),y=Z(p,i,_.encoding,n),d=Array.isArray(r)?r:[];return ae(d,h,w,y,a)}else if(t.type==="DICTIONARY_PAGE"){const _=t.dictionary_page_header;if(!_)throw new Error("parquet dictionary page header is undefined");const h=j(u,Number(t.uncompressed_page_size),c,l),w={view:new DataView(h.buffer,h.byteOffset,h.byteLength),offset:0};return G(w,o,_.num_values,s.type_length)}else throw new Error(`parquet unsupported page type: ${t.type}`)}function ft(e){const t=ne(e),n=W[t.field_1],i=t.field_2,r=t.field_3,f=t.field_4,o=t.field_5&&{num_values:t.field_5.field_1,encoding:v[t.field_5.field_2],definition_level_encoding:v[t.field_5.field_3],repetition_level_encoding:v[t.field_5.field_4],statistics:t.field_5.field_5&&{max:t.field_5.field_5.field_1,min:t.field_5.field_5.field_2,null_count:t.field_5.field_5.field_3,distinct_count:t.field_5.field_5.field_4,max_value:t.field_5.field_5.field_5,min_value:t.field_5.field_5.field_6}},s=t.field_6,a=t.field_7&&{num_values:t.field_7.field_1,encoding:v[t.field_7.field_2],is_sorted:t.field_7.field_3},c=t.field_8&&{num_values:t.field_8.field_1,num_nulls:t.field_8.field_2,num_rows:t.field_8.field_3,encoding:v[t.field_8.field_4],definition_levels_byte_length:t.field_8.field_5,repetition_levels_byte_length:t.field_8.field_6,is_compressed:t.field_8.field_7===void 0?!0:t.field_8.field_7,statistics:t.field_8.field_8};return{type:n,uncompressed_page_size:i,compressed_page_size:r,crc:f,data_page_header:o,index_page_header:s,dictionary_page_header:a,data_page_header_v2:c}}function ot(e,{metadata:t,columns:n},i){const{file:r,compressors:f,utf8:o}=e,s=[],a={...Q,...e.parsers};for(const{file_path:c,meta_data:l}of i.rowGroup.columns){if(c)throw new Error("parquet file_path not supported");if(!l)throw new Error("parquet column metadata is undefined");const u=l.path_in_schema[0];if(n&&!n.includes(u))continue;const{startByte:_,endByte:h}=le(l),w=h-_;if(w>1<<30){console.warn(`parquet skipping huge column "${l.path_in_schema}" ${w} bytes`);continue}const p=Promise.resolve(r.slice(_,h));s.push({pathInSchema:l.path_in_schema,data:p.then(y=>{const d=ee(t.schema,l.path_in_schema),g={view:new DataView(y),offset:0},I={columnName:l.path_in_schema.join("."),type:l.type,element:d[d.length-1].element,schemaPath:d,codec:l.codec,parsers:a,compressors:f,utf8:o};return it(g,i,I,e.onPage)})})}return{groupStart:i.groupStart,groupRows:i.groupRows,asyncColumns:s}}async function st({asyncColumns:e},t,n,i,r){const f=new Array(n),o=await Promise.all(e.map(({data:l})=>l.then(R))),s=e.map(l=>l.pathInSchema[0]).filter(l=>!i||i.includes(l)),a=i??s,c=a.map(l=>e.findIndex(u=>u.pathInSchema[0]===l));for(let l=t;l<n;l++)if(r==="object"){const u={};for(let _=0;_<e.length;_++)u[e[_].pathInSchema[0]]=o[_][l];f[l]=u}else{const u=new Array(e.length);for(let _=0;_<a.length;_++)c[_]>=0&&(u[_]=o[c[_]][l]);f[l]=u}return f}function pe(e,t){const{asyncColumns:n}=e,i=[];for(const r of t.children)if(r.children.length){const f=n.filter(a=>a.pathInSchema[0]===r.element.name);if(!f.length)continue;const o=new Map,s=Promise.all(f.map(a=>a.data.then(c=>{o.set(a.pathInSchema.join("."),R(c))}))).then(()=>{O(o,r);const a=o.get(r.path.join("."));if(!a)throw new Error("parquet column data not assembled");return[a]});i.push({pathInSchema:r.path,data:s})}else{const f=n.find(o=>o.pathInSchema[0]===r.element.name);f&&i.push(f)}return{...e,asyncColumns:i}}async function ye(e){e.metadata??=await N(e.file);const t=await me(e),{rowStart:n=0,rowEnd:i,columns:r,onChunk:f,onComplete:o,rowFormat:s}=e;if(!o&&!f){for(const{asyncColumns:l}of t)for(const{data:u}of l)await u;return}const a=B(e.metadata),c=t.map(l=>pe(l,a));if(f)for(const l of c)for(const u of l.asyncColumns)u.data.then(_=>{let h=l.groupStart;for(const w of _)f({columnName:u.pathInSchema[0],columnData:w,rowStart:h,rowEnd:h+w.length}),h+=w.length});if(o){const l=[];for(const u of c){const _=Math.max(n-u.groupStart,0),h=Math.min((i??1/0)-u.groupStart,u.groupRows),w=await st(u,_,h,r,s);V(l,w.slice(_,h))}o(l)}else for(const{asyncColumns:l}of c)for(const{data:u}of l)await u}function me(e){if(!e.metadata)throw new Error("parquet requires metadata");const t=xe(e);return e.file=Ce(e.file,t),t.groups.map(n=>ot(e,t,n))}async function lt(e){if(e.columns?.length!==1)throw new Error("parquetReadColumn expected columns: [columnName]");e.metadata??=await N(e.file);const t=me(e),n=B(e.metadata),i=t.map(f=>pe(f,n)),r=[];for(const f of i)r.push(R(await f.asyncColumns[0].data));return R(r)}async function at(e){if(!e.file||!(e.file.byteLength>=0))throw new Error("parquet expected AsyncBuffer");e.metadata??=await N(e.file);const{metadata:t,rowStart:n=0,columns:i,orderBy:r,filter:f}=e;if(n<0)throw new Error("parquet rowStart must be positive");const o=e.rowEnd??Number(t.num_rows),s=C(f),a=B(e.metadata).children.map(_=>_.element.name),c=s.filter(_=>!a.includes(_));if(c.length)throw new Error(`parquet filter columns not found: ${c.join(", ")}`);if(r&&!a.includes(r))throw new Error(`parquet orderBy column not found: ${r}`);const l=i?a.filter(_=>i.includes(_)||s.includes(_)||_===r):void 0,u=i&&l?i.length<l.length:!1;if(f&&!r&&o<t.num_rows){const _=new Array;let h=0;for(const w of t.row_groups){const p=h+Number(w.num_rows),y=await S({...e,rowStart:h,rowEnd:p,columns:l});for(const d of y)if(L(d,f)){if(u&&l)for(const g of l)i&&!i.includes(g)&&delete d[g];_.push(d)}if(_.length>=o)break;h=p}return _.slice(n,o)}else if(f){const _=await S({...e,rowStart:void 0,rowEnd:void 0,columns:l});r&&_.sort((w,p)=>Ae(w[r],p[r]));const h=new Array;for(const w of _)if(L(w,f)){if(u&&l)for(const p of l)i&&!i.includes(p)&&delete w[p];h.push(w)}return h.slice(n,o)}else if(typeof r=="string"){const _=await lt({...e,rowStart:void 0,rowEnd:void 0,columns:[r]}),h=Array.from(_,(y,d)=>d).sort((y,d)=>Ae(_[y],_[d])).slice(n,o),w=await ct({...e,rows:h});return h.map(y=>w[y])}else return await S(e)}async function ct(e){const{file:t,rows:n}=e;e.metadata||=await N(t);const{row_groups:i}=e.metadata,r=Array(i.length).fill(!1);let f=0;const o=i.map(l=>f+=Number(l.num_rows));for(const l of n){const u=o.findIndex(_=>l<_);r[u]=!0}const s=[];let a;f=0;for(let l=0;l<r.length;l++){const u=f+Number(i[l].num_rows);r[l]?a===void 0&&(a=f):a!==void 0&&(s.push([a,u]),a=void 0),f=u}a!==void 0&&s.push([a,f]);const c=new Array(Number(e.metadata.num_rows));for(const[l,u]of s){const _=await S({...e,rowStart:l,rowEnd:u});for(let h=l;h<u;h++)c[h]=_[h-l],c[h].__index__=h}return c}function Ae(e,t){return e<t?-1:e>t?1:0}function L(e,t={}){return"$and"in t&&Array.isArray(t.$and)?t.$and.every(n=>L(e,n)):"$or"in t&&Array.isArray(t.$or)?t.$or.some(n=>L(e,n)):"$nor"in t&&Array.isArray(t.$nor)?!t.$nor.some(n=>L(e,n)):Object.entries(t).every(([n,i])=>{const r=e[n];return typeof i!="object"||i===null||Array.isArray(i)?b(r,i):Object.entries(i||{}).every(([f,o])=>{switch(f){case"$gt":return r>o;case"$gte":return r>=o;case"$lt":return r<o;case"$lte":return r<=o;case"$eq":return b(r,o);case"$ne":return!b(r,o);case"$in":return Array.isArray(o)&&o.includes(r);case"$nin":return Array.isArray(o)&&!o.includes(r);case"$not":return!L({[n]:r},{[n]:o});default:return!0}})})}function C(e){if(!e)return[];const t=[];return"$and"in e&&Array.isArray(e.$and)?t.push(...e.$and.flatMap(C)):"$or"in e&&Array.isArray(e.$or)?t.push(...e.$or.flatMap(C)):"$nor"in e&&Array.isArray(e.$nor)?t.push(...e.$nor.flatMap(C)):t.push(...Object.keys(e)),t}function S(e){return new Promise((t,n)=>{ye({rowFormat:"object",...e,onComplete:t}).catch(n)})}const __E={asyncBufferFromUrl:Be,byteLengthFromUrl:se,cachedAsyncBuffer:Ue,flatten:R,parquetMetadata:Y,parquetMetadataAsync:N,parquetQuery:at,parquetRead:ye,parquetReadObjects:S,parquetSchema:B,snappyUncompress:we,toJson:k};window.hq=__E;;
+(function(){
+const hq=window.hq;
+
+const $=id=>document.getElementById(id), st=m=>{$('status').innerHTML=m;};
+const COLS=["rank","genes_cut","annotation_gene_symbol","spacer20","pam","locus","site_type","annotation_transcript","annotation_protein_length","cut_exon","n_exons_transcript","cut_residue","pct_through_protein","cut_cds_pos","cut_codon_phase","isoform_residue_conflict","n_isoforms_annotated","cut_aa_context","uniprot_domains_hit","uniprot_domain_classes","pfam_domains_hit","cdd_domain_cut","cdd_domain_tier","cdd_aa_to_domain_start","cdd_aa_to_domain_end","n_cdd_domains_protein","n_transcripts_cut","n_transcripts_in_gene","cuts_all_transcripts","transcripts_missed","n_sites_genome","n_sites_nrg","n_sites_coding","n_other_sites","other_sites","cfd_specificity","cfd_offtarget_sum","ot_cds_max_cfd","n_sites_1mm_ngg","n_ot_cds_sites_1mm","ot_cds_genes_1mm","n_sites_2mm_ngg","n_ot_cds_sites_2mm","ot_cds_genes_2mm","n_sites_3mm_ngg","n_ot_cds_sites_3mm","ot_cds_genes_3mm","n_sites_1mm_nrg","n_sites_2mm_nrg","n_sites_3mm_nrg","bsmbi_site","polyt_max_run","polyt_at_17_20","in_target_window","in_target_window_80","common_var_in_protospacer","common_var_in_pam","common_var_ids","rs3_sequence_score","vbc_score","activity_blend_pct","vienna_activity","indelphi_frameshift","libraries","bassik_mouse_guide","bassik_mouse_spacer","depmap_n_cell_lines","depmap_median_scaled_lfc","depmap_frac_lines_depleted","depmap_guide_minus_gene","depmap_source","source","uniprot","annotation_source","protein_annotation_source","gene_aliases"];
+let FILE=null, META=null, GENEIDX=null, ALIASIDX=null, CURIDX=null, SECIDX=null, GIDX=new Map(), COLSET=[], rows=[], sortCol=null, sortAsc=true;
+
+
+const RESTRICTED=['vienna_rank','vienna_bioscore','vienna_ot90_sites','vienna_position'];
+function restrictedCols(){ return RESTRICTED.filter(c=>COLSET.includes(c)); }
+function bufFromFile(f){                       // hyparquet AsyncBuffer over a local File
+  return { byteLength: f.size,
+           slice: (s,e)=> f.slice(s, e===undefined?f.size:e).arrayBuffer() };
+}
+$('file').addEventListener('change', async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  FILE=f; GENEIDX=null; rows=[]; render();
+  try{
+    st('Reading file header&hellip;');
+    const buf=bufFromFile(f);
+    META=await hq.parquetMetadataAsync(buf);
+    COLSET=hq.parquetSchema(META).children.map(c=>c.element.name);
+    st('Indexing genes&hellip; (one-off, a few seconds)');
+    const t0=performance.now();
+    const g=await hq.parquetReadObjects({file:buf, metadata:META,
+      columns:(COLSET.includes('other_cds_genes')?['gene','other_cds_genes']:['gene'])
+              .concat(COLSET.includes('gene_aliases')?['gene_aliases']:[])
+              .concat(COLSET.includes('annotation_gene_symbol')?['annotation_gene_symbol']:[])});
+    GENEIDX=new Map();
+    for(let i=0;i<g.length;i++){ const k=g[i].gene; let e2=GENEIDX.get(k);
+      if(e2===undefined) GENEIDX.set(k,[i,i+1]); else e2[1]=i+1; }
+    // Alias index. gene_aliases is constant within a gene (verified: 0 genes carry
+    // more than one alias string), so it is read once per gene at the gene's first
+    // row rather than per guide. The field is SEMICOLON-delimited and bundles an
+    // NCBI GeneID, an Ensembl gene ID and the full descriptive name in front of the
+    // alias symbols: "GeneID:7157;ENSG00000141510;tumor protein p53;BCC7;...".
+    // Indexed: the symbol-like tokens, the ENSG id, and the GeneID both with and
+    // without its prefix. NOT indexed: tokens containing a space, which are the
+    // descriptive names -- they would collide across genes on common words.
+    // GIDX: gene symbol -> NCBI GeneID. Two RefSeq gene records can describe the SAME
+    // gene under an old and a new symbol -- C17orf62 and CYBC1 are both GeneID:79415 at
+    // chr17:82,443,99x, C10orf11 and LRMDA are both GeneID:83938 -- and only one of the
+    // two copies carries Vienna's scores, so the other looks like a gene with no usable
+    // guides. The pick export uses this to say which of those a guide came from.
+    ALIASIDX=null; GIDX=new Map();
+    if(COLSET.includes('gene_aliases')) ALIASIDX=new Map();
+    const add=(tok,gene)=>{ if(!tok||ALIASIDX===null) return; const T=tok.toUpperCase();
+      let v=ALIASIDX.get(T); if(v===undefined) ALIASIDX.set(T,v=new Set()); v.add(gene); };
+    if(COLSET.includes('gene_aliases')){
+      for(const [gene,[s,]] of GENEIDX){
+        const a=g[s].gene_aliases; if(!a) continue;
+        for(let tok of String(a).split(';')){
+          tok=tok.trim();
+          if(!tok || tok===gene || tok.indexOf(' ')>=0) continue;
+          if(tok.slice(0,7).toUpperCase()==='GENEID:'){ add(tok,gene); add(tok.slice(7),gene);
+            GIDX.set(String(gene).toUpperCase(), tok.slice(7)); }
+          else add(tok,gene);
+        }
+      }
+    }
+    // v2.2: primary_gene can be an EARLIER name for the locus (mouse Adrbk1 for Grk2)
+    // and the current name is not always among its aliases -- Grk2 is absent from
+    // Adrbk1's gene_aliases string. v2.2 also stopped duplicating that current name
+    // into genes_cut, where it had been standing in as a second gene; without this
+    // index the gene would have become unreachable under the name most people search.
+    // Read per ROW, not once per gene: two transcripts of one primary_gene can carry
+    // different RefSeq symbols.
+    CURIDX=null;
+    if(COLSET.includes('annotation_gene_symbol')){
+      CURIDX=new Map();
+      for(let i=0;i<g.length;i++){ const sy=g[i].annotation_gene_symbol;
+        if(!sy || sy===g[i].gene) continue;
+        const T=sy.toUpperCase(); let v=CURIDX.get(T);
+        if(v===undefined) CURIDX.set(T,v=new Set());
+        v.add(g[i].gene); }
+    }
+    // A guide is one row keyed to one primary gene, but 5.6% of guides also cut a
+    // second gene — readthrough and overlapping loci at the same site, paralogs at a
+    // different one. Indexing primary_gene alone made those guides unreachable under
+    // the other gene (the Slc4a8 case, §21). This second index covers only the rows
+    // that need it, so it costs a few hundred thousand entries rather than 5 M.
+    SECIDX=new Map();
+    for(let i=0;i<g.length;i++){
+      const o=g[i].other_cds_genes; if(!o) continue;
+      for(const sym of String(o).split('|')){
+        if(!sym) continue;
+        let a=SECIDX.get(sym); if(a===undefined) SECIDX.set(sym,(a=[]));
+        a.push(i);
+      }
+    }
+    const bad=restrictedCols();
+    if(bad.length){ GENEIDX=null; COLSET=[];
+      st('<span class="err">This file carries licensed Vienna/VBC recommendation columns ('
+         +bad.join(', ')+') and must not be shared. Not loaded.</span>');
+      ['genes','go','csv','seqs','goseq','topn','gotop','genefile'].forEach(i=>$(i).disabled=true); return; }
+    st(`Loaded <b>${f.name}</b> — ${g.length.toLocaleString()} guides, `+
+       `${(new Set([...GENEIDX.keys(), ...(SECIDX?SECIDX.keys():[])])).size.toLocaleString()} `+
+       `searchable genes, indexed in ${((performance.now()-t0)/1000).toFixed(1)} s.`);
+    // Three releases of lookup file sit side by side in the project and the file
+    // picker cannot tell them apart. A v1.1 file loaded into this page shows blank
+    // protein columns for 16% of human and 28% of mouse guides, which reads as
+    // missing data rather than as the wrong file -- it cost a review cycle once.
+    if(!COLSET.includes('protein_annotation_source')){
+      $('status').innerHTML += ' <span class="err">This is a pre-v1.2 lookup file: '
+        +'no <b>protein_annotation_source</b> column, and the protein columns are blank '
+        +'for 16% of human and 28% of mouse guides. Load <b>lk_all_&lt;genome&gt;_v2.1.parquet</b> '
+        +'for the repaired layer.</span>';
+    } else if(!COLSET.includes('rs3_sequence_score')){
+      $('status').innerHTML += ' <span class="err">Unexpected lookup schema.</span>';
+    }
+    ['genes','go','csv','seqs','goseq','topn','gotop','genefile'].forEach(i=>$(i).disabled=false);
+    // DepMap screens are human cell lines, so the mouse file has no DepMap columns
+    // at all. Left enabled, this filter silently returns nothing for every mouse
+    // gene, which reads as "no mouse guide has data" rather than "not applicable".
+    const hasDM=COLSET.includes('depmap_median_scaled_lfc');
+    $('f_dm').disabled=!hasDM;
+    if(!hasDM) $('f_dm').checked=false;
+    const l=$('l_dm');
+    if(l){ l.style.opacity=hasDM?'1':'0.45';
+           l.title=hasDM?'':'DepMap screens are human cell lines; this file carries no DepMap columns'; }
+  }catch(err){ st(`<span class="err">Could not read that file: ${err}</span>`); }
+});
+  // Rank a gene's guides exactly as build_rank_v2_8.py does for the distributed
+  // table. A guide is ranked only if it cuts ONE site AND carries a VBC score; the
+  // survivors are ordered by
+  //   1. transcript coverage, descending, with unknown coverage placed BELOW every
+  //      guide whose coverage was measured
+  //   2. the within-gene percentile blend of Rule Set 3 and VBC
+  //   3. spacer20, ascending
+  //
+  // NEW IN v2.8, and the reason for it: through v2.4 the order was vbc_score alone,
+  // which is blind to isoforms. It put a guide cutting 1 of VHL's 3 transcripts at
+  // rank 1 and a 3-of-3 guide at rank 4, and across the human table only 78% of
+  // rank-1 guides cut every annotated transcript. Coverage first raises that to 93%;
+  // the genes still led by a partial guide are the ones where no guide covers
+  // everything, CDKN2A and RB1 among them.
+  //
+  // The price is measured, not hidden: against DepMap median scaled LFC, as a
+  // within-gene Spearman on single-cut guides, this order reaches rho -0.1504 and
+  // the right direction in 65.0% of genes, against -0.1671 / 66.7% for the same blend
+  // with no coverage term. DepMap cannot adjudicate coverage -- 79% of its measured
+  // guides already cut every transcript, because Avana and KY were designed that way
+  // -- so coverage is imposed as a design requirement, knowing the cost. It still
+  // beats v2.4's shipped order, -0.1347 / 62.4%, because the within-tier key is no
+  // longer VBC alone.
+  //
+  // v2.0 ranked a gene's guides in one sequence with every single-cut guide above
+  // every multi-cut one. Scored over every DepMap-measured guide that ordering is
+  // worse than Rule Set 3 alone on the same population (mean within-gene rho -0.1244
+  // against -0.1582), because multi-cut guides deplete harder through cutting
+  // toxicity rather than knockout -- true about the biology, wrong as an activity
+  // ordering.
+  //
+  // An empty rank therefore means a multi-cut guide, a guide with no VBC score, or
+  // both; `site_type` and `vbc_score` distinguish them. Unranked rows sort last -- not
+  // assessed, not worst -- and for a gene whose guides are all unranked, sort on the
+  // rs3_sequence_score column instead, which is populated genome-wide.
+  function rankForGene(cand){
+  for(const r of cand) r.rank=null;
+  const grp=cand.map((r,i)=>i).filter(i=>cand[i].site_type==='unique'
+    && cand[i].vbc_score!=null && isFinite(Number(cand[i].vbc_score)));
+  if(!grp.length) return;
+  // Within-gene percentile of one score over the eligible guides: average rank over
+  // ties divided by how many guides carry that score, which is what the builder
+  // computes. A guide with no RS3 score is not given a bad percentile -- it is left
+  // out of that score's denominator and ranked on VBC alone.
+  const pctOf=(get)=>{
+    const have=grp.filter(i=>get(cand[i])!=null && isFinite(Number(get(cand[i]))));
+    const out=new Map(); const n=have.length;
+    if(!n) return out;
+    const srt=have.slice().sort((a,b)=>Number(get(cand[a]))-Number(get(cand[b])));
+    let k=0;
+    while(k<srt.length){
+      let j=k; const v=Number(get(cand[srt[k]]));
+      while(j+1<srt.length && Number(get(cand[srt[j+1]]))===v) j++;
+      const avg=((k+1)+(j+1))/2;
+      for(let t=k;t<=j;t++) out.set(srt[t], avg/n);
+      k=j+1; }
+    return out; };
+  const pv=pctOf(r=>r.vbc_score), pr=pctOf(r=>r.rs3_sequence_score);
+  const blend=new Map();
+  for(const i of grp){
+    const a=pv.get(i), b=pr.get(i);
+    blend.set(i, Math.round(((b==null)?a:(a+b)/2)*1e6)/1e6); }
+  // Transcript coverage, rounded to 3 dp exactly as frac_transcripts_cut is stored,
+  // so the page and the table break the same ties. Unknown coverage returns -1 and
+  // therefore sorts BELOW every guide whose coverage was measured: a guide can lead
+  // a gene on coverage only if its coverage was actually computed.
+  const frac=(r)=>{
+    const c=Number(r.n_transcripts_cut), t=Number(r.n_transcripts_in_gene);
+    if(r.n_transcripts_cut==null || r.n_transcripts_in_gene==null
+       || !isFinite(c) || !isFinite(t) || t===0) return -1;
+    return Math.round((c/t)*1000)/1000; };
+  const idx=grp.slice();
+  idx.sort((i,j)=>{
+    const fi=frac(cand[i]), fj=frac(cand[j]);
+    if(fj!==fi) return fj-fi;
+    const bi=blend.get(i), bj=blend.get(j);
+    if(bj!==bi) return bj-bi;
+    return String(cand[i].spacer20).localeCompare(String(cand[j].spacer20)); });
+  idx.forEach((i,n)=>{ cand[i].rank=n+1; });
+}
+
+// Collect every candidate row for ONE searched gene and rank them. Shared by the
+// gene search and the top-N pick export so the two cannot drift apart: a pick must
+// be the same guide, with the same rank, that the table shows for that gene.
+// Returns null when the term matches no primary symbol, no second gene cut and no
+// alias. `cand` is ranked but unfiltered -- callers apply keep() themselves, since
+// the rank has to be computed over the gene's whole guide set.
+async function collectGene(w, buf, upper, secUpper){
+  const W=w.toUpperCase();
+  let k=upper.get(W), k2=secUpper.get(W), viaAlias=null;
+  if(k===undefined && k2===undefined && ALIASIDX){
+    // not a primary symbol and not a second gene cut: try the aliases. A primary
+    // symbol always wins, so this never shadows a real gene name.
+    const hit=ALIASIDX.get(W);
+    if(hit && hit.size) viaAlias=[...hit];
+  }
+  // Rows whose OWN annotation transcript is this gene, filed under a different
+  // primary_gene. One locus can be split across two primary symbols when the design
+  // tables disagree on which is current: mouse chr19:4,285,998-4,306,222 is 300 rows
+  // under Adrbk1 and 24 under Grk2, one gene either way. Unlike the alias index this
+  // is consulted even when the term IS a primary symbol, because there the primary
+  // match is the SMALLER half of the same gene.
+  const viaCurrent = CURIDX ? CURIDX.get(W) : null;
+  if(k===undefined && k2===undefined && !viaAlias && !(viaCurrent&&viaCurrent.size)) return null;
+  const cand=[]; const seen=new Set();
+  const addRange=async(gname)=>{ const [s,e]=GENEIDX.get(gname);
+    const part=await hq.parquetReadObjects({file:buf, metadata:META, rowStart:s, rowEnd:e});
+    for(let i=0;i<part.length;i++){ seen.add(s+i); cand.push(part[i]); } };
+  const done=new Set();
+  const addOnce=async(gname)=>{ if(done.has(gname)||!GENEIDX.has(gname)) return;
+    done.add(gname); await addRange(gname); };
+  if(viaAlias){ for(const gname of viaAlias) await addOnce(gname); }
+  if(viaCurrent){ for(const gname of viaCurrent) await addOnce(gname); }
+  if(k!==undefined) await addOnce(k);
+  if(k2!==undefined){
+    // rows where this gene is a SECOND gene the guide cuts. Scattered rows, but read
+    // in merged SPANS, not one at a time. A single-row read still decodes the whole
+    // containing page, so 1,683 singletons cost ~348 s for LRTM3; merging indices
+    // that sit within 4,096 rows of each other turns that into a handful of reads.
+    // The gap tolerance is a straight trade of rows decoded against reads issued.
+    const idxs=[...SECIDX.get(k2)].filter(i=>!seen.has(i)).sort((a,b)=>a-b);
+    const spans=[];
+    for(const i of idxs){
+      const last=spans[spans.length-1];
+      if(last && i-last[1] <= 4096) last[1]=i+1; else spans.push([i,i+1]);
+    }
+    const wanted=new Set(idxs);
+    for(const [s0,e0] of spans){
+      const part=await hq.parquetReadObjects({file:buf, metadata:META, rowStart:s0, rowEnd:e0});
+      for(let i=0;i<part.length;i++) if(wanted.has(s0+i)) cand.push(part[i]);
+      if(cand.length>20000) break;
+    }
+  }
+  // Rank for THIS gene. The file's `rank` is within the guide's primary gene, so for
+  // a guide that merely also cuts the searched gene it ranks a different gene's set.
+  rankForGene(cand);
+  return {cand, viaAlias};
+}
+
+function keep(r){
+  if($('f_domain').checked && !(r.cuts_uniprot_domain||r.cuts_uniprot_functional_site||r.cuts_pfam_domain)) return false;
+  if($('f_alltx').checked  && !r.cuts_all_transcripts) return false;
+  if($('f_single').checked && r.multi_cut) return false;
+  if($('f_lib').checked    && !r.libraries) return false;
+  if($('f_dm').checked     && (r.depmap_median_scaled_lfc===null||r.depmap_median_scaled_lfc===undefined)) return false;
+  return true;
+}
+async function run(){
+  selRow=null;
+  const want=$('genes').value.split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+  if(!want.length){ st('<span class="err">Enter at least one gene symbol.</span>'); return; }
+  if(!GENEIDX){ st('<span class="err">Load a data file first.</span>'); return; }
+  const upper=new Map(); for(const k of GENEIDX.keys()) upper.set(String(k).toUpperCase(),k);
+  const t0=performance.now(); const out=[]; const missing=[]; const aliasUsed=[]; let hidden=0;
+  const buf=bufFromFile(FILE);
+  const secUpper=new Map(); if(SECIDX) for(const k of SECIDX.keys()) secUpper.set(k.toUpperCase(),k);
+  for(let qi=0; qi<want.length; qi++){
+    const w=want[qi];
+    // Candidates are collected and ranked for the gene BEING SEARCHED before any
+    // filtering, so the rank covers the gene's whole guide set rather than the
+    // surviving subset. Filters then remove rows and leave gaps, which is what the
+    // stored column does for a primary gene.
+    const got=await collectGene(w, buf, upper, secUpper);
+    if(!got){ missing.push(w); continue; }
+    if(got.viaAlias) aliasUsed.push(`${w} \u2192 ${got.viaAlias.join(', ')}`);
+    // Tag with the term this row answers. Sorting on r.gene would group by the row's
+    // PRIMARY gene, which puts guides that merely also cut the searched gene ahead of
+    // the gene's own block: searching MYCN led with a LAS1L-primary guide ranked 392.
+    for(const r of got.cand){ r.__q=qi; if(keep(r)) out.push(r); else hidden++; }
+    if(out.length>5000) break;
+  }
+  out.sort((a,b)=>{if(a.__q!==b.__q) return a.__q-b.__q;const x=a.rank,y=b.rank;if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;return x-y;});
+  rows=out.slice(0,5000); sortCol='rank'; sortAsc=true; render();
+  st(`${rows.length.toLocaleString()} guides in ${((performance.now()-t0)/1000).toFixed(2)} s.`+
+     (hidden?` <b>${hidden.toLocaleString()} more matched but are hidden by the filters above.</b>`:'')+
+     (aliasUsed.length?` Matched by alias: ${aliasUsed.join('; ')}.`:'')+
+     (missing.length?` <span class="err">Not found: ${missing.join(', ')}</span>`:'')+
+     (out.length>5000?' <b>Capped at 5000.</b>':''));
+}
+// Top-N pick export. Same candidate collection and same ranking as the gene search,
+// but it keeps only the best n guides per gene, so a 500-gene list costs n x 500 rows
+// in memory instead of the whole gene set and is not subject to the 5,000-row display
+// cap. The CSV carries every pick; the table shows the first 5,000 of them.
+const cap=(a,k=20)=>a.length>k?`${a.slice(0,k).join(', ')} and ${a.length-k} more`:a.join(', ');
+// Why a picked guide answers the gene that was asked for. A guide is one row keyed to
+// one primary gene, so a pick can reach the queried gene three ways, and the three are
+// not equivalent at the bench: the third knocks out a second gene as well.
+//   primary_gene            the row's own gene is the gene asked for
+//   same_gene_other_symbol  the row's gene is the same gene under a different symbol --
+//                           same NCBI GeneID, or one lists the other as an alias. The
+//                           spine carries some loci twice (CYBC1 / C17orf62) and only
+//                           one copy is Vienna-scored, so the picks come from that copy.
+//   also_cuts_this_gene     a different gene's guide that also cuts this one at zero
+//                           mismatches -- a readthrough or overlapping locus. Check
+//                           genes_cut before ordering it.
+function parseLocus(s){
+  const m=/^(\S+?):(\d+)-(\d+)/.exec(String(s||''));
+  return m? {chrom:m[1], lo:+m[2], hi:+m[3]} : null;
+}
+// The span of the queried gene's OWN rows, used only as a fallback below.
+function ownSpan(cand, q){
+  const Q=String(q).toUpperCase(); let sp=null;
+  for(const r of cand){
+    if(String(r.gene||'').toUpperCase()!==Q) continue;
+    const l=parseLocus(r.locus); if(!l) continue;
+    if(!sp) sp={chrom:l.chrom, lo:l.lo, hi:l.hi};
+    else if(sp.chrom===l.chrom){ sp.lo=Math.min(sp.lo,l.lo); sp.hi=Math.max(sp.hi,l.hi); }
+  }
+  return sp;
+}
+function basis(q, rowGene, viaAlias, span, rowLocus){
+  if(!rowGene) return 'also_cuts_this_gene';
+  const Q=String(q).toUpperCase(), G=String(rowGene).toUpperCase();
+  if(Q===G) return 'primary_gene';
+  if(viaAlias && viaAlias.some(x=>String(x).toUpperCase()===G)) return 'same_gene_other_symbol';
+  const gq=GIDX.get(Q), gg=GIDX.get(G);
+  if(gq && gg) return gq===gg ? 'same_gene_other_symbol' : 'also_cuts_this_gene';
+  if(ALIASIDX){
+    const a=ALIASIDX.get(Q);            // genes that list the query symbol as an alias
+    if(a && a.has(rowGene)) return 'same_gene_other_symbol';
+    const b=ALIASIDX.get(G);            // genes that list the row's symbol as an alias
+    if(b) for(const t of b) if(String(t).toUpperCase()===Q) return 'same_gene_other_symbol';
+  }
+  // No GeneID on one side and no alias link either -- the duplicate record usually
+  // carries no gene_aliases string at all, which is why CYBC1 cannot be tied to
+  // C17orf62 by id. Fall back to position: a guide inside the span of the queried
+  // gene's own guides is cutting that same stretch of coding sequence. This runs only
+  // when an id comparison was impossible, so a readthrough with its own GeneID is
+  // already decided above and never reaches it.
+  const l=parseLocus(rowLocus);
+  if(span && l && l.chrom===span.chrom && l.hi>=span.lo && l.lo<=span.hi)
+    return 'same_locus_other_symbol';
+  return 'also_cuts_this_gene';
+}
+async function runTop(){
+  if(!GENEIDX){ st('<span class="err">Load a data file first.</span>'); return; }
+  const n=Math.max(1, Math.min(200, parseInt($('topn').value,10)||0));
+  const want=$('genes').value.split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+  if(!want.length){ st('<span class="err">Enter at least one gene symbol, or load a gene list file.</span>'); return; }
+  const upper=new Map(); for(const k of GENEIDX.keys()) upper.set(String(k).toUpperCase(),k);
+  const secUpper=new Map(); if(SECIDX) for(const k of SECIDX.keys()) secUpper.set(k.toUpperCase(),k);
+  const t0=performance.now(); const buf=bufFromFile(FILE);
+  const out=[]; const missing=[]; const noRank=[]; const short=[]; let crossGene=0;
+  for(let qi=0; qi<want.length; qi++){
+    const w=want[qi];
+    if(qi%25===0){ st(`Collecting picks&hellip; gene ${qi+1} of ${want.length}, `
+                     +`${out.length.toLocaleString()} guides so far.`);
+                   await new Promise(r=>setTimeout(r,0)); }   // let the status line paint
+    const got=await collectGene(w, buf, upper, secUpper);
+    if(!got){ missing.push(w); continue; }
+    // Only ranked guides can be picked. An empty rank means a multi-cut guide, a guide
+    // with no VBC score, or both -- not assessed, not worst -- so such a guide is never
+    // picked by default. A gene whose guides are all unranked returns nothing and is
+    // named in the status line rather than quietly dropped from the file.
+    const ranked=got.cand.filter(r=>r.rank!=null && keep(r)).sort((a,b)=>a.rank-b.rank);
+    const span=ownSpan(got.cand, w);
+    if(!ranked.length){ noRank.push(w); continue; }
+    if(ranked.length<n) short.push(`${w} (${ranked.length})`);
+    for(const r of ranked.slice(0,n)){
+      r.__q=qi; r.query_gene=w; r.pick_basis=basis(w, r.gene, got.viaAlias, span, r.locus);
+      if(r.pick_basis==='also_cuts_this_gene') crossGene++;
+      out.push(r);
+    }
+  }
+  if(!out.length){
+    st('<span class="err">No ranked guides for any of those genes.</span>'
+       +(missing.length?` Not found: ${cap(missing)}.`:'')
+       +(noRank.length?` No ranked guides: ${cap(noRank)}.`:'')); return; }
+  // query_gene first: with a gene list the row's own primary_gene can be a different
+  // symbol, for a guide that merely also cuts the gene that was asked for.
+  downloadCSV(out, ['query_gene','pick_basis'].concat(shownCols()), `sgrna_top${n}_per_gene.csv`);
+  rows=out.slice(0,5000); sortCol='rank'; sortAsc=true; render();
+  const done=want.length-missing.length-noRank.length;
+  st(`${out.length.toLocaleString()} guides picked for ${done.toLocaleString()} gene(s), `
+     +`top ${n} each, in ${((performance.now()-t0)/1000).toFixed(2)} s. CSV downloaded`
+     +(out.length>5000?'; the table shows the first 5,000':'')+'.'
+     +($('f_domain').checked||$('f_alltx').checked||$('f_single').checked||$('f_lib').checked||$('f_dm').checked
+        ? ' <b>Filters are on, so these are the best surviving guides and their ranks may skip.</b>':'')
+     +(crossGene?` <b>${crossGene.toLocaleString()} pick(s) are another gene's guide that also cuts the gene asked for; `
+        +`see pick_basis and genes_cut.</b>`:'')
+     +(short.length?` <b>Fewer than ${n} ranked guides: ${cap(short)}.</b>`:'')
+     +(noRank.length?` <span class="err">No ranked guides: ${cap(noRank)}</span>`:'')
+     +(missing.length?` <span class="err">Not found: ${cap(missing)}</span>`:''));
+}
+const COMP={A:'T',C:'G',G:'C',T:'A'};
+const rc=s=>{let o=''; for(let i=s.length-1;i>=0;i--) o+=COMP[s[i]]; return o;};
+// Sequence search scans the spacer and guide columns once per query rather than
+// holding an index: the file is sorted by gene, so sequences are not contiguous and
+// an index over 5 M sequences costs more memory than a browser should be asked for.
+async function runSeq(){
+  selRow=null;
+  if(!META){ st('<span class="err">Load a data file first.</span>'); return; }
+  const raw=$('seqs').value.toUpperCase().split(/[^ACGT]+/).filter(Boolean);
+  const bad=raw.filter(s=>s.length!==20&&s.length!==23);
+  const want=raw.filter(s=>s.length===20||s.length===23);
+  if(!want.length){ st('<span class="err">Enter one or more 20&nbsp;nt or 23&nbsp;nt sequences (A/C/G/T).</span>'); return; }
+  // One sequence can be reached by several queries at once -- a guide, its reverse
+  // complement and its 20 nt spacer may all have been pasted -- so a key maps to
+  // every query that produced it, not just the last one.
+  const keys=new Map();
+  const add=(k,q)=>{ const e=keys.get(k); if(e) e.add(q); else keys.set(k,new Set([q])); };
+  for(const q of want){ add(q,q); add(rc(q),q); }
+  const t0=performance.now();
+  const buf=bufFromFile(FILE);
+  const idx=[], hitQ=new Set();
+  // Scanned in windows, not read whole. Reading both sequence columns for all
+  // 5.1 M rows at once peaks around 1.8 GB on top of the gene index, which is
+  // enough to lose the tab; a window of 500k rows holds roughly a tenth of that
+  // and is discarded each pass.
+  const total=Number(META.num_rows), CH=500000;
+  for(let s=0;s<total;s+=CH){
+    st(`Scanning for ${want.length} sequence(s)&hellip; ${Math.round(100*s/total)}%`);
+    // guide_23mer is not carried in the file from v1.9: it is spacer20 || pam on
+    // every row, so it is reconstructed here instead of stored twice. `pam` is
+    // 3 chars and costs ~2 MB against the 52 MB the 23-mer column cost.
+    const d=await hq.parquetReadObjects({file:buf, metadata:META, rowStart:s,
+      rowEnd:Math.min(s+CH,total), columns:['spacer20','pam']});
+    for(let j=0;j<d.length;j++){
+      const a=keys.get(d[j].spacer20+d[j].pam), b=keys.get(d[j].spacer20);
+      if(a||b){
+        idx.push(s+j);
+        if(a) for(const q of a) hitQ.add(q);
+        if(b) for(const q of b) hitQ.add(q);
+      }
+    }
+    if(idx.length>5000) break;
+  }
+  // Rows are not individually addressable. The file is 42 row groups of 77k-123k
+  // rows, and asking for one row decodes the whole group it sits in, so fetching hits
+  // one at a time re-decoded the same group once per hit -- 41 s of the 46 s that a
+  // 150-sequence search used to take. Bucket the hits by group, read each group once.
+  const bounds=[]; { let acc=0;
+    for(const g of META.row_groups){ acc+=Number(g.num_rows); bounds.push(acc); } }
+  const groupOf=i=>{ let lo=0, hi=bounds.length-1, gi=hi;
+    while(lo<=hi){ const m=(lo+hi)>>1;
+      if(i<bounds[m]){ gi=m; hi=m-1; } else lo=m+1; }
+    return gi; };
+  const byGroup=new Map();
+  for(const i of idx){ const g=groupOf(i);
+    if(!byGroup.has(g)) byGroup.set(g,[]); byGroup.get(g).push(i); }
+  const out=[]; let ng=0;
+  for(const g of [...byGroup.keys()].sort((a,b)=>a-b)){
+    st(`Reading ${idx.length.toLocaleString()} hit(s) from `
+       +`${byGroup.size} row group(s)&hellip; ${ng}/${byGroup.size}`);
+    await new Promise(r=>setTimeout(r,0));          // let the status line paint
+    const s0 = g ? bounds[g-1] : 0, e0 = bounds[g];
+    const part=await hq.parquetReadObjects({file:buf, metadata:META, rowStart:s0, rowEnd:e0});
+    // Groups ascend and the hits inside each already ascend, so `out` comes out in
+    // the same order the per-row loop produced.
+    for(const i of byGroup.get(g)){ const r=part[i-s0]; if(r && keep(r)) out.push(r); }
+    ng++;
+  }
+  out.sort((a,b)=>{if(a.__q!==b.__q) return a.__q-b.__q;const x=a.rank,y=b.rank;if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;return x-y;});
+  rows=out.slice(0,5000); sortCol='rank'; sortAsc=true; render();
+  const missing=want.filter(q=>!hitQ.has(q));
+  const hidden=idx.length-out.length;
+  st(`${rows.length.toLocaleString()} guide(s) for ${hitQ.size} of ${want.length} sequence(s) `+
+     `in ${((performance.now()-t0)/1000).toFixed(2)} s.`+
+     (hidden?` <b>${hidden.toLocaleString()} more matched but are hidden by the filters above.</b>`:'')+
+     (missing.length?` <span class="err">No match: ${missing.join(', ')}</span>`:'')+
+     (bad.length?` <span class="err">Ignored (not 20 or 23 nt): ${bad.join(', ')}</span>`:'')+
+     (want.some(q=>q.length===20)?' A 20&nbsp;nt spacer can match more than one guide when the same spacer occurs with two PAMs.':''));
+}
+function fmt(v){
+  if(v===null||v===undefined||v==='') return '<span class="no">–</span>';
+  if(typeof v==='boolean') return v?'<span class="yes">yes</span>':'<span class="no">no</span>';
+  if(typeof v==='bigint') return Number(v).toLocaleString();
+  if(typeof v==='number'){ if(!Number.isFinite(v)) return '<span class="no">–</span>';  // float NaN, not NULL
+    return Number.isInteger(v)?v.toLocaleString():v.toFixed(3); }
+  return String(v);
+}
+
+// ---- which columns a general user sees, and how the rest are revealed ----------
+// ESSENTIAL plus the nine groups is exactly COLS; the build asserts it, so no column
+// can become unreachable. Visibility is display only: `rows` always carries every
+// column, which is why the map below can use columns the table is hiding.
+const ESSENTIAL=["rank", "genes_cut", "spacer20", "pam", "locus", "site_type", "n_transcripts_cut", "cut_exon", "pct_through_protein", "cdd_domain_cut", "cfd_specificity", "n_sites_1mm_ngg", "vbc_score", "libraries"];
+const GROUPS=[["Protein position", ["annotation_transcript", "annotation_protein_length", "n_exons_transcript", "cut_residue", "cut_cds_pos", "cut_codon_phase", "isoform_residue_conflict", "n_isoforms_annotated", "cut_aa_context"]], ["Domains and sites", ["uniprot_domains_hit", "uniprot_domain_classes", "pfam_domains_hit", "cdd_domain_tier", "cdd_aa_to_domain_start", "cdd_aa_to_domain_end", "n_cdd_domains_protein"]], ["Isoform coverage", ["n_transcripts_in_gene", "cuts_all_transcripts", "transcripts_missed"]], ["Site multiplicity", ["n_sites_genome", "n_sites_nrg", "n_sites_coding", "n_other_sites", "other_sites"]], ["Off-targets", ["cfd_offtarget_sum", "ot_cds_max_cfd", "n_ot_cds_sites_1mm", "ot_cds_genes_1mm", "n_sites_2mm_ngg", "n_ot_cds_sites_2mm", "ot_cds_genes_2mm", "n_sites_3mm_ngg", "n_ot_cds_sites_3mm", "ot_cds_genes_3mm", "n_sites_1mm_nrg", "n_sites_2mm_nrg", "n_sites_3mm_nrg"]], ["Cloning", ["bsmbi_site", "polyt_max_run", "polyt_at_17_20", "in_target_window", "in_target_window_80"]], ["Common variants", ["common_var_in_protospacer", "common_var_in_pam", "common_var_ids"]], ["Activity", ["rs3_sequence_score", "activity_blend_pct", "vienna_activity", "indelphi_frameshift"]], ["Prior use", ["bassik_mouse_guide", "bassik_mouse_spacer", "depmap_n_cell_lines", "depmap_median_scaled_lfc", "depmap_frac_lines_depleted", "depmap_guide_minus_gene", "depmap_source"]], ["Provenance", ["annotation_gene_symbol", "source", "uniprot", "annotation_source", "protein_annotation_source", "gene_aliases"]]];
+const COLGROUP={}; for(const [g,cs] of GROUPS) for(const c of cs) COLGROUP[c]=g;
+let openGroups=new Set();
+try{ const v=localStorage.getItem('sgrna_groups');
+     if(v) openGroups=new Set(JSON.parse(v)); }catch(e){}
+function saveGroups(){
+  try{ localStorage.setItem('sgrna_groups', JSON.stringify([...openGroups])); }catch(e){} }
+function visibleCols(){
+  return COLS.filter(c=>ESSENTIAL.includes(c) || openGroups.has(COLGROUP[c])); }
+function paintChips(){
+  const bygroup={}; for(const [g,cs] of GROUPS) bygroup[g]=cs;
+  for(const el of document.querySelectorAll('#colbar .chip')){
+    el.classList.toggle('on', openGroups.has(el.dataset.g));
+    const avail=(bygroup[el.dataset.g]||[]).some(c=>COLSET.includes(c));
+    el.classList.toggle('off', COLSET.length>0 && !avail);
+    el.title = (COLSET.length>0 && !avail)
+      ? 'this file carries none of these columns' : ''; } }
+
+// ---- cell renderers over existing columns -------------------------------------
+// Badges and bars, never new columns: the legend asserts its blocks concatenate to
+// COLS, and sorting stays on the underlying value because render() sorts `rows`.
+function bar(frac, warn){
+  const p=Math.max(0,Math.min(1,frac))*100;
+  return `<span class="bar${warn?' warn':''}"><i style="width:${p.toFixed(0)}%"></i></span>`; }
+function cellHTML(c,r){
+  const v=r[c];
+  if(c==='site_type'){
+    if(v==null) return fmt(v);
+    const n=r.n_sites_genome==null?null:Number(r.n_sites_genome);
+    return v==='unique' ? '<span class="badge ok">unique</span>'
+      : `<span class="badge warn">${n?n.toLocaleString()+' sites':String(v)}</span>`; }
+  if(c==='n_transcripts_cut'){
+    const t=r.n_transcripts_in_gene;
+    if(v==null||t==null) return fmt(v);
+    const all=r.cuts_all_transcripts===true;
+    // The counts are over CURATED (NM_) transcripts only, which is why a guide can
+    // read 1/1 and still carry a transcripts_missed list: those are RefSeq model
+    // (XM_/XR_) predictions, outside the count by design. SOAT2 is the clean example
+    // -- one curated transcript, NM_003578, and five model ones.
+    const miss=String(r.transcripts_missed||'').split(';').filter(Boolean);
+    const model=miss.filter(a=>/^X[MR]_/.test(a)).length;
+    const tip=`${Number(v)} of ${Number(t)} curated (NM_) transcripts cut`
+      + (model?`; ${model} model (XM_/XR_) prediction${model>1?'s':''} not cut, which the `
+        +`counts exclude by design`:'');
+    return `<span class="badge ${all?'ok':'warn'}" title="${tip}">${Number(v)}/${Number(t)}`
+      + `</span>${model?`<span class="chipm" title="${tip}">+${model} model</span>`:''}`; }
+  if(c==='transcripts_missed'){
+    if(v==null) return fmt(v);
+    const parts=String(v).split(';').filter(Boolean);
+    const cur=parts.filter(a=>!/^X[MR]_/.test(a)), mod=parts.filter(a=>/^X[MR]_/.test(a));
+    const bits=[];
+    if(cur.length) bits.push(`<b>curated:</b> ${cur.join(', ')}`);
+    if(mod.length) bits.push(`<span class="mut">model: ${mod.join(', ')}</span>`);
+    return bits.join(' &nbsp; '); }
+  if(c==='cfd_specificity'){
+    if(v==null) return fmt(v);
+    return bar(Number(v), Number(v)<0.2)+Number(v).toFixed(3); }
+  if(c==='rs3_sequence_score'){
+    if(v==null) return fmt(v);
+    return bar((Number(v)+1)/3, Number(v)<0)+Number(v).toFixed(3); }
+  if(c==='vbc_score'){
+    // Already 0-1, so the bar is the value. Unlike RS3 it is not filled everywhere:
+    // 8.6% of hg38 and 10.4% of mm10 guides have no VBC score at all and show a dash.
+    if(v==null) return fmt(v);
+    return bar(Number(v), Number(v)<0.5)+Number(v).toFixed(3); }
+  if(c==='n_sites_1mm_ngg'){
+    if(v==null) return fmt(v);
+    const n=Number(v);
+    return `<span class="badge ${n===0?'ok':n<=5?'warn':'bad'}">${n.toLocaleString()}</span>`; }
+  if(c==='pct_through_protein'){
+    if(v==null) return fmt(v);
+    return bar(Number(v)/100)+Number(v).toFixed(1)+'%'; }
+  if(c==='spacer20'){
+    // The cloning warnings live in columns that Essential hides, so they ride here.
+    let w='';
+    if(r.bsmbi_site) w+='<span class="chipw" title="carries or completes a BsmBI site; '
+      +'the vector is cut with BsmBI">BsmBI</span>';
+    if(r.polyt_max_run!=null && Number(r.polyt_max_run)>=4)
+      w+=`<span class="chipw" title="poly-T run of ${Number(r.polyt_max_run)}; `
+        +`terminates Pol III transcription">polyT${Number(r.polyt_max_run)}</span>`;
+    // "outside the window" is not one thing: 14.6% of out-of-window human guides cut
+    // BEFORE 5% of the protein, where re-initiation at a downstream ATG can rescue the
+    // allele, and the rest cut after 65%, where a C-terminal truncation can stay
+    // functional and escape nonsense-mediated decay. Labelling both "late" was wrong
+    // for 307,156 hg38 / 281,942 mm10 guides, so the chip says which end it is.
+    if(r.in_target_window===false && r.pct_through_protein!=null){
+      const pc=Number(r.pct_through_protein);
+      w+=pc<5
+        ? '<span class="chipw" title="cuts in the first 5% of the protein; outside '
+          +'CRISPick\u2019s 5-65% window, where a downstream ATG can re-initiate. '
+          +'The window is mechanistic, not validated here">early</span>'
+        : '<span class="chipw" title="cuts past 65% of the protein; outside '
+          +'CRISPick\u2019s 5-65% window, where a C-terminal truncation can stay '
+          +'functional. The window is mechanistic, not validated here">late</span>'; }
+    return String(v==null?'':v)+w; }
+  return fmt(v); }
+
+// ---- the gene map --------------------------------------------------------------
+// One strip per gene in the result: the protein as a bar, each guide a tick at its
+// cut residue, domains as boxes and the target window shaded. Domain extents are
+// exact -- cut_residue - cdd_aa_to_domain_start to cut_residue + cdd_aa_to_domain_end
+// -- so only domains that at least one guide in view cuts can be drawn, which is
+// stated under the strip rather than left to be inferred.
+// What a guide says on hover, identical for a hairline and for a ranked tick.
+function guideTip(r){
+  const bits=[r.rank==null?'unranked':'rank '+Number(r.rank), r.spacer20+' '+(r.pam||'')];
+  if(r.cut_residue!=null) bits.push('residue '+Number(r.cut_residue)
+    +(r.annotation_protein_length?' of '+Number(r.annotation_protein_length):''));
+  if(r.pct_through_protein!=null) bits.push(Number(r.pct_through_protein).toFixed(1)+'% through');
+  if(r.cut_exon!=null) bits.push('exon '+Number(r.cut_exon)
+    +(r.n_exons_transcript?'/'+Number(r.n_exons_transcript):''));
+  if(r.cdd_domain_cut) bits.push(r.cdd_domain_cut);
+  if(r.n_transcripts_cut!=null && r.n_transcripts_in_gene!=null)
+    bits.push(Number(r.n_transcripts_cut)+'/'+Number(r.n_transcripts_in_gene)+' transcripts');
+  if(r.vbc_score!=null) bits.push('VBC '+Number(r.vbc_score).toFixed(3));
+  if(r.cfd_specificity!=null) bits.push('specificity '+Number(r.cfd_specificity).toFixed(3));
+  if(r.n_sites_1mm_ngg!=null) bits.push(Number(r.n_sites_1mm_ngg)+' sites at 1 mismatch');
+  if(r.site_type && r.site_type!=='unique') bits.push(String(r.site_type));
+  if(r.libraries) bits.push(String(r.libraries).split('|').join(', '));
+  return bits.join(' · ')+'  (click to jump to the row)'; }
+// The guide currently selected, as an index into `rows`. Null after every new
+// search: `rows` is replaced wholesale, so an index into the previous result set
+// would silently point at a different guide.
+let selRow=null;
+function markSelection(){
+  const host=$('map');
+  for(const el of host.querySelectorAll('.tick,.hit,.hair')){
+    const on = selRow!=null && Number(el.dataset.row)===selRow;
+    if(el.getAttribute('class')==='hair'){
+      // style, NOT the fill attribute: the stylesheet's `#map .hair { fill:... }`
+      // outranks a presentation attribute, so setting fill="" here coloured nothing
+      // and only the ranked ticks appeared to respond. An inline style wins.
+      el.style.fill = on ? '#b3261e' : '';
+      // and a selected hairline grows to tick height, so it is findable among 600
+      el.setAttribute('width', on?'3':'0.8');
+      el.setAttribute('x', String(Number(el.dataset.x) + (on?-1.5:-0.4)));
+      el.setAttribute('y', on?'36':'40');
+      el.setAttribute('height', on?'22':'10'); }
+    else if(el.getAttribute('class')==='tick'){
+      el.style.stroke = on ? '#b3261e' : '';
+      el.style.strokeWidth = on ? '2' : '0'; } }
+  for(const tr of $('tbl').querySelectorAll('tbody tr')) tr.classList.remove('sel');
+  if(selRow!=null){
+    const tr=$('tbl').querySelectorAll('tbody tr')[selRow];
+    if(tr) tr.classList.add('sel'); } }
+function selectGuide(i, scroll){
+  selRow = (i===selRow) ? null : i;          // clicking the same guide clears it
+  markSelection();
+  if(scroll && selRow!=null){
+    const tr=$('tbl').querySelectorAll('tbody tr')[selRow];
+    if(tr && tr.scrollIntoView) tr.scrollIntoView({block:'center'}); } }
+const MAP_W=900, MAP_H=82, MAP_PAD=120, MAX_GENES=8, TOP_TICKS=10;
+function drawMap(){
+  const host=$('map'); host.innerHTML='';
+  if(!rows.length) return;
+  const byGene=new Map();
+  for(const r of rows){ const g=r.query_gene||r.gene||r.genes_cut||'?';
+    if(!byGene.has(g)) byGene.set(g,[]); byGene.get(g).push(r); }
+  const genes=[...byGene.keys()].slice(0,MAX_GENES);
+  const parts=[];
+  for(const g of genes){
+    const rs=byGene.get(g);
+    // v2.8: the axis follows the MODAL transcript, not the longest. BRCA1 carries
+    // NM_001407581 (1,885 aa) on a single guide and NM_001407593 (1,863 aa) on 503, so
+    // scaling to the longest drew the architecture of a transcript almost no guide in
+    // view is annotated against. Falls back to the longest where no transcript is named.
+    const txCount=new Map();
+    for(const r of rs){ const t=r.annotation_transcript;
+      if(t) txCount.set(t,(txCount.get(t)||0)+1); }
+    let modalTx=null, best=-1;
+    for(const [t,n] of txCount) if(n>best){ best=n; modalTx=t; }
+    const modalRow=modalTx ? rs.find(r=>r.annotation_transcript===modalTx) : null;
+    const len=Number(modalRow&&modalRow.annotation_protein_length)
+              || Math.max(...rs.map(r=>Number(r.annotation_protein_length)||0));
+    if(!len) continue;
+    const x=aa=>MAP_PAD+(MAP_W-MAP_PAD-20)*Math.max(0,Math.min(1,aa/len));
+    let svg=`<svg viewBox="0 0 ${MAP_W} ${MAP_H}" role="img" aria-label="guides across ${g}">`;
+    svg+=`<text class="mlab" x="0" y="34">${g}</text>`
+       + `<text class="msub" x="0" y="50">${len.toLocaleString()} aa, ${rs.length} guides</text>`;
+    // target window, read off the rows rather than assumed
+    const inw=rs.filter(r=>r.in_target_window===true && r.cut_residue!=null)
+                .map(r=>Number(r.cut_residue));
+    if(inw.length>1){
+      const a=x(Math.min(...inw)), b=x(Math.max(...inw));
+      svg+=`<rect class="win" x="${a.toFixed(1)}" y="40" width="${(b-a).toFixed(1)}" height="10">`
+         + `<title>target window, from the guides in view</title></rect>`; }
+    // ---- domains, packed into lanes so overlapping extents stay readable -------
+    // v2.8: the architecture is READ from protein_domains, which carries the
+    // transcript's own CD-Search layout, rather than reconstructed from the guides in
+    // view. Reconstruction only ever showed a domain some returned guide happened to
+    // cut -- TP53 drew 4 boxes of its 5 domains, MYC 4 of 7, BRCA1 6 of 21 -- and the
+    // picture changed as filters narrowed. The string is taken from a row whose protein
+    // length equals the axis length, so the coordinates and the axis agree when a gene
+    // spans transcripts of different lengths.
+    const dom=new Map();
+    const src=(modalRow && modalRow.protein_domains) ? modalRow
+             : rs.find(r=>r.protein_domains);
+    if(src){
+      for(const tok of String(src.protein_domains).split('|')){
+        const m=/^(.+):(\d+)-(\d+):([SN])$/.exec(tok);
+        if(m) dom.set(m[1], [Number(m[2]), Number(m[3]), m[4]]); } }
+    const boxes=[...dom.entries()].sort((p,q)=>(q[1][1]-q[1][0])-(p[1][1]-p[1][0]));
+    const laneEnd=[-1e9,-1e9], placed=[[],[]];
+    for(const [nm,[a,b,tier]] of boxes){
+      const xa=x(a), xb=x(b);
+      const lane = xa>laneEnd[0]+2 ? 0 : (xa>laneEnd[1]+2 ? 1 : 1);
+      laneEnd[lane]=Math.max(laneEnd[lane],xb);
+      placed[lane].push([nm,xa,xb,tier]); }
+    for(let L=0; L<2; L++){
+      const y=8+L*15;
+      let lastLabel=-1e9;
+      for(const [nm,xa,xb,tier] of placed[L]){
+        svg+=`<rect class="dom${tier==='N'?' ns':''}" x="${xa.toFixed(1)}" y="${y}" `
+           + `width="${Math.max(2,xb-xa).toFixed(1)}" height="13" rx="3">`
+           + `<title>${nm}${tier==='N'?' (superfamily-level region, named by a guide'
+                                      +' but not a CD-Search specific hit)':''}</title></rect>`;
+        // a label only where it fits in its own box and clears the previous one
+        const w=nm.length*5.6;
+        if(xb-xa>w+6 && xa>lastLabel+4){
+          svg+=`<text class="domlab" x="${(xa+3).toFixed(1)}" y="${y+9.5}">${nm}</text>`;
+          lastLabel=xa+w; } } }
+    // ---- guides: every one as a hairline, the top ranked as tall ticks ---------
+    svg+=`<line class="axis" x1="${MAP_PAD}" y1="45" x2="${MAP_W-20}" y2="45"/>`;
+    // Every guide is hoverable, not just the ranked ticks: the hairline is drawn
+    // 0.8 px wide to keep a dense gene readable, which is far too thin to hit with a
+    // pointer, so each one gets a transparent 7 px hit target carrying the tooltip
+    // and the row link. Without this the 601 hairlines of a three-gene search were
+    // inert and only the 10 top ticks answered a hover.
+    const hit=[];
+    for(const r of rs){
+      if(r.cut_residue==null) continue;
+      const xi=x(Number(r.cut_residue));
+      svg+=`<rect class="hair" data-row="${rows.indexOf(r)}" data-x="${xi.toFixed(1)}" `
+        + `x="${(xi-0.4).toFixed(1)}" y="40" width="0.8" height="10"/>`;
+      hit.push(`<rect class="hit" data-row="${rows.indexOf(r)}" x="${(xi-3.5).toFixed(1)}" `
+        + `y="34" width="7" height="22" fill="transparent"><title>${guideTip(r)}</title></rect>`); }
+    svg+=hit.join('');
+    const top=rs.filter(r=>r.rank!=null && r.cut_residue!=null)
+                .sort((a,b)=>Number(a.rank)-Number(b.rank)).slice(0,TOP_TICKS);
+    let lastRkX=-1e9, rkLow=false;
+    for(const r of top){
+      const xi=x(Number(r.cut_residue)), rk=Number(r.rank);
+      svg+=`<rect class="tick" data-row="${rows.indexOf(r)}" x="${(xi-1.5).toFixed(1)}" y="36" `
+         + `width="3" height="22" fill="${rk<=3?'#13407f':'#4a7cc4'}">`
+         + `<title>${guideTip(r)}</title></rect>`;
+      // Two top-3 cuts can sit a few residues apart, and their numbers then overlap
+      // into an unreadable "21"; the second drops to a lower line instead.
+      if(rk<=3){
+        rkLow = (xi-lastRkX) < 12 ? !rkLow : false;
+        svg+=`<text class="rklab" x="${xi.toFixed(1)}" y="${rkLow?78:68}">${rk}</text>`;
+        lastRkX=xi; } }
+    svg+='</svg>';
+    parts.push(svg); }
+  if(!parts.length) return;
+  const extra=byGene.size>MAX_GENES?` Showing ${MAX_GENES} of ${byGene.size} genes.`:'';
+  host.innerHTML=parts.join('')
+    +`<div class="note">Every guide is a hairline on the protein axis; the ${TOP_TICKS} `
+    +`top-ranked are drawn as ticks, the first three numbered. Hover any guide for its `
+    +`details, click it to jump to its row. Shaded boxes are conserved `
+    +`domains, reconstructed from the guides that cut them, so a domain no guide in view `
+    +`cuts is not drawn; overlapping domains are stacked and labelled only where the label `
+    +`fits.${extra}</div>`;
+  for(const el of host.querySelectorAll('.tick,.hit')) el.addEventListener('click',()=>{
+    selectGuide(Number(el.dataset.row), true); });
+  markSelection(); }
+
+function shownCols(){ return visibleCols().filter(c=>COLSET.includes(c)); }
+function allCols(){ return COLS.filter(c=>COLSET.includes(c)); }
+function render(){
+  const sc=shownCols(), head=$('tbl').querySelector('thead');
+  head.innerHTML='<tr>'+sc.map(c=>`<th data-c="${c}">${c}${sortCol===c?(sortAsc?' ▲':' ▼'):''}</th>`).join('')+'</tr>';
+  head.querySelectorAll('th').forEach(th=>th.onclick=()=>{
+    const c=th.dataset.c; sortAsc=sortCol===c?!sortAsc:true; sortCol=c;
+    rows.sort((a,b)=>{const x=a[c],y=b[c];
+      if(x===null||x===undefined)return 1; if(y===null||y===undefined)return -1;
+      return (x<y?-1:x>y?1:0)*(sortAsc?1:-1);}); render();});
+  $('tbl').querySelector('tbody').innerHTML=rows.map((r,ri)=>`<tr data-row="${ri}">`+sc.map(c=>
+    `<td class="${/spacer20|guide_23mer|pam/.test(c)?'seq':''}">${cellHTML(c,r)}</td>`).join('')+'</tr>').join('');
+  $('count').textContent=rows.length?`${rows.length} row(s).`:'';
+  drawMap();
+  markSelection();
+}
+for(const el of document.querySelectorAll('#colbar .chip'))
+  el.addEventListener('click',()=>{ const g=el.dataset.g;
+    openGroups.has(g)?openGroups.delete(g):openGroups.add(g);
+    saveGroups(); paintChips(); render(); });
+$('c_ess').addEventListener('click',()=>{ openGroups.clear(); saveGroups(); paintChips(); render(); });
+$('c_all').addEventListener('click',()=>{ openGroups=new Set(GROUPS.map(g=>g[0]));
+  saveGroups(); paintChips(); render(); });
+paintChips();
+$('tbl').addEventListener('click',ev=>{
+  // Delegated: render() replaces the tbody's innerHTML on every sort and every
+  // column toggle, so a handler bound per row would stop working after the first.
+  const tr = ev && ev.target && ev.target.closest ? ev.target.closest('tr') : null;
+  if(!tr || tr.dataset.row===undefined) return;
+  selectGuide(Number(tr.dataset.row), false); });
+$('go').addEventListener('click',run);
+$('genes').addEventListener('keydown',e=>{if(e.key==='Enter')run();});
+$('goseq').addEventListener('click',runSeq);
+$('seqs').addEventListener('keydown',e=>{if(e.key==='Enter')runSeq();});
+const esc=v=>(v===null||v===undefined)?'':/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:String(v);
+function downloadCSV(data, cols, name){
+  const csv=[cols.join(',')].concat(data.map(r=>cols.map(c=>esc(r[c])).join(','))).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=name; a.click();
+}
+$('csv').addEventListener('click',()=>{
+  if(!rows.length) return;
+  downloadCSV(rows, allCols(), 'sgrna_lookup_results.csv');});
+$('gotop').addEventListener('click',runTop);
+$('genefile').addEventListener('change', async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  // One symbol per line, or the first column of a csv/tsv. A header line naming the
+  // column is dropped; everything else is taken as written, including symbols the
+  // file may not contain -- those come back in the "not found" list rather than
+  // being guessed at.
+  const syms=(await f.text()).split(/\r?\n/).map(l=>l.split(/[,\t;]/)[0].trim()).filter(Boolean);
+  if(syms.length && /^(gene|genes|symbol|gene_symbol|gene_name|gene_id)$/i.test(syms[0])) syms.shift();
+  if(!syms.length){ st('<span class="err">No gene symbols in that file.</span>'); return; }
+  $('genes').value=syms.join(', ');
+  st(`${syms.length.toLocaleString()} gene symbols loaded from <b>${f.name}</b>. `
+     +`Press <b>Search</b> to see them all, or <b>Download picks</b> for the top ranked guides of each.`);});
+st('Ready. Choose a .parquet file above.');
+
+
+})();
+</script>
+</body>
+</html>
