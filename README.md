@@ -34,7 +34,7 @@ The column-by-column description is the [column legend](https://vib-ccb-bioit.gi
 
 The data files are about 1 GB in total and are **not in this repository**. They are on the center's team drive and are available to members of the center only. If you are a member and cannot open the link, ask in the Teams channel.
 
-**Download folder: `DRIVE_LINK` (v2.9)**
+**[Download folder (v2.9)](https://kuleuven.sharepoint.com/:f:/r/sites/T0008808/Shared%20Documents/General/sgRNA_database?d=wa6115ecb293a4f00bc83dfda0c7c026c&csf=1&web=1&e=9hQ6iy)**
 
 | File | Size | Contents |
 |---|---|---|
@@ -93,4 +93,4 @@ Each data version lives in its own folder on the drive (`v2.9/`, `v2.10/`, ...).
 
 ## Contact
 
-Maintainer: TODO (name, group). Questions about a specific guide or column: ask in the Teams channel.
+Maintainer: Claudia Tonelli. Questions about a specific guide or column: ask in the Teams channel.

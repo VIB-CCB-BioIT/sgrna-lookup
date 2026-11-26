@@ -3,8 +3,7 @@ message: "If you use this resource, please cite it as below."
 title: "sgRNA lookup: SpCas9 knockout-guide database and search page"
 version: "2.9"
 date-released: 2026-11-26
-# TODO: replace with the real authors (family-names, given-names, optional orcid).
 authors:
-  - family-names: "TODO"
-    given-names: "TODO"
+  - family-names: "Tonelli"
+    given-names: "Claudia"
 repository-code: "https://github.com/VIB-CCB-BioIT/sgrna-lookup"
